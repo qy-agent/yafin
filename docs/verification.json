@@ -1,0 +1,73 @@
+{
+  "version": "0.1.0",
+  "unit_tests": 33,
+  "unit_failures": 0,
+  "build": "passed",
+  "lint": "passed",
+  "apk_signature": "v2 verified",
+  "android_smoke": {
+    "status": "passed",
+    "device": "Android 11 (API 30), x86_64 emulator",
+    "checks": [
+      "Jellyfin login",
+      "media library",
+      "details",
+      "STRM 302 and required headers",
+      "resume",
+      "subtitle selection",
+      "speed",
+      "seeking",
+      "playback stopped reporting",
+      "encrypted session restore",
+      "automatic HLS fallback"
+    ]
+  },
+  "release": {
+    "version": "0.1.0",
+    "application_id": "dev.xstrm",
+    "variant": "release",
+    "build": "passed",
+    "tasks": [
+      "testReleaseUnitTest",
+      "lintRelease",
+      "assembleRelease"
+    ],
+    "unit_tests": {
+      "tests": 33,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "lint_errors": 0,
+    "lint_warnings": 27,
+    "min_sdk": 26,
+    "target_sdk": 35,
+    "debuggable": false,
+    "r8_minification": true,
+    "resource_shrinking": true,
+    "zip_alignment_16kb": "passed",
+    "apk_file": "xstream-release.apk",
+    "apk_bytes": 2949595,
+    "apk_sha256": "a19c01b7ba1b9df1b0872bae434d3870eaedbd9e1e76b8327e53a156aec3a639",
+    "signing_certificate_sha256": "a637134dc1be66467cd73b4d04c3d4e499a6c37ddea3679121dd84100cc79dcd",
+    "android_smoke": {
+      "status": "passed",
+      "device": "Android 11 (API 30), x86_64 emulator",
+      "variant": "release",
+      "apk_sha256": "a19c01b7ba1b9df1b0872bae434d3870eaedbd9e1e76b8327e53a156aec3a639",
+      "checks": [
+        "Jellyfin login",
+        "media library",
+        "details",
+        "STRM 302 and required headers",
+        "resume",
+        "subtitle selection",
+        "speed",
+        "seeking",
+        "playback stopped reporting",
+        "encrypted session restore",
+        "automatic HLS fallback"
+      ]
+    }
+  }
+}

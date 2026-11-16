@@ -1,0 +1,49 @@
+{
+  "version": "0.1.0",
+  "application_id": "dev.xstrm",
+  "variant": "release",
+  "build": "passed",
+  "tasks": [
+    "testReleaseUnitTest",
+    "lintRelease",
+    "assembleRelease"
+  ],
+  "unit_tests": {
+    "tests": 33,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "lint_errors": 0,
+  "lint_warnings": 27,
+  "min_sdk": 26,
+  "target_sdk": 35,
+  "debuggable": false,
+  "r8_minification": true,
+  "resource_shrinking": true,
+  "zip_alignment_16kb": "passed",
+  "apk_file": "xstream-release.apk",
+  "apk_bytes": 2949595,
+  "apk_sha256": "a19c01b7ba1b9df1b0872bae434d3870eaedbd9e1e76b8327e53a156aec3a639",
+  "signing_certificate_sha256": "a637134dc1be66467cd73b4d04c3d4e499a6c37ddea3679121dd84100cc79dcd",
+  "signature_verification": "Verifies\nVerified using v1 scheme (JAR signing): false\nVerified using v2 scheme (APK Signature Scheme v2): true\nVerified using v3 scheme (APK Signature Scheme v3): false\nVerified using v3.1 scheme (APK Signature Scheme v3.1): false\nVerified using v4 scheme (APK Signature Scheme v4): false\nVerified for SourceStamp: false\nNumber of signers: 1\nSigner #1 certificate DN: CN=XStream, OU=Android\nSigner #1 certificate SHA-256 digest: a637134dc1be66467cd73b4d04c3d4e499a6c37ddea3679121dd84100cc79dcd\nSigner #1 certificate SHA-1 digest: 08a763cba3b1a46002a0732069bb69be78a4203e\nSigner #1 certificate MD5 digest: 4a8d00d344da4ecbc6e4d3b0b67b27c9\nSigner #1 key algorithm: RSA\nSigner #1 key size (bits): 3072\nSigner #1 public key SHA-256 digest: 1a34ff5b1f8f5437831f634480dc7caf85b38c7a3fc82d02351de52e6151c403\nSigner #1 public key SHA-1 digest: 5329380b9794c93c447d6829d8b1ee31513d57f9\nSigner #1 public key MD5 digest: f8a004a2333f389c3cb53f5495ceb21b",
+  "android_smoke": {
+    "status": "passed",
+    "device": "Android 11 (API 30), x86_64 emulator",
+    "variant": "release",
+    "apk_sha256": "a19c01b7ba1b9df1b0872bae434d3870eaedbd9e1e76b8327e53a156aec3a639",
+    "checks": [
+      "Jellyfin login",
+      "media library",
+      "details",
+      "STRM 302 and required headers",
+      "resume",
+      "subtitle selection",
+      "speed",
+      "seeking",
+      "playback stopped reporting",
+      "encrypted session restore",
+      "automatic HLS fallback"
+    ]
+  }
+}
