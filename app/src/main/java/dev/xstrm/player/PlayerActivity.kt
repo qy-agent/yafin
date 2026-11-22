@@ -163,7 +163,7 @@ class PlayerActivity : ComponentActivity() {
             .readTimeout(30, TimeUnit.SECONDS)
             .addNetworkInterceptor(PlaybackHeadersInterceptor(session?.serverUrl?.toHttpUrl(), session?.authorization(), resolved.url, resolved.headers))
             .build()
-        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("XStream/0.1.1")
+        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("XStream/0.1.2")
         val mimeType = StreamTypeDetector.detect(resolved.url, resolved.source.container, streamClient)
         displayCapabilities = DisplayColorCapabilities.detect(this)
         state = state.copy(

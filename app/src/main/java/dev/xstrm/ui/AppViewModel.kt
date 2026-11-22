@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dev.xstrm.AppGraph
 import dev.xstrm.data.ApiException
 import dev.xstrm.data.LibraryItem
+import dev.xstrm.data.defaultSortAscending
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -32,7 +33,8 @@ data class HomeState(
 data class BrowseState(
     val items: List<LibraryItem> = emptyList(), val total: Int = 0,
     val loading: Boolean = false, val error: String? = null,
-    val parentId: String = "", val sort: String = "SortName", val favorites: Boolean = false,
+    val parentId: String = "", val sort: String = "SortName",
+    val ascending: Boolean = defaultSortAscending(sort), val favorites: Boolean = false,
 )
 data class SearchState(val query: String = "", val items: List<LibraryItem> = emptyList(), val loading: Boolean = false, val error: String? = null)
 data class DetailState(
@@ -126,9 +128,20 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         }
     }
 
-    fun browse(parentId: String = "", sort: String = "SortName", favorites: Boolean = false) {
+    fun browse(
+        parentId: String = "",
+        sort: String = "SortName",
+        favorites: Boolean = false,
+        ascending: Boolean = defaultSortAscending(sort),
+    ) {
         browseJob?.cancel()
-        browseMutable.value = BrowseState(loading = true, parentId = parentId, sort = sort, favorites = favorites)
+        browseMutable.value = BrowseState(
+            loading = true,
+            parentId = parentId,
+            sort = sort,
+            ascending = ascending,
+            favorites = favorites,
+        )
         loadMore()
     }
 
@@ -138,7 +151,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         browseJob = viewModelScope.launch {
             browseMutable.value = current.copy(loading = true, error = null)
             try {
-                val page = graph.api().browse(current.parentId, current.items.size, current.sort, current.favorites)
+                val page = graph.api().browse(current.parentId, current.items.size, current.sort, current.favorites, current.ascending)
                 val combined = (current.items + page.items).distinctBy { it.id }
                 browseMutable.value = current.copy(
                     loading = false, items = combined,

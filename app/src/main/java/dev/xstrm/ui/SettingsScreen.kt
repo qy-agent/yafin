@@ -109,7 +109,7 @@ fun SettingsScreen(session: Session, preferences: PlayerPreferences, update: ((P
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Brand()
-                Text("0.1.1 · 为你的 Jellyfin 媒体库而做", fontSize = 12.sp, color = Muted)
+                Text("0.1.2 · 为你的 Jellyfin 媒体库而做", fontSize = 12.sp, color = Muted)
             }
         }
     }

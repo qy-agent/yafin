@@ -60,7 +60,20 @@ class JellyfinApiTest {
         assertEquals("60", url.queryParameter("StartIndex"))
         assertEquals("60", url.queryParameter("Limit"))
         assertEquals("library", url.queryParameter("ParentId"))
+        assertEquals("DateCreated", url.queryParameter("SortBy"))
         assertEquals("Descending", url.queryParameter("SortOrder"))
+
+        respond("""{"Items":[{"Id":"movie","Name":"A Movie"}],"TotalRecordCount":120}""")
+        api.browse("library", 0, "DateCreated", ascending = true)
+        val ascUrl = server.takeRequest().requestUrl!!
+        assertEquals("DateCreated", ascUrl.queryParameter("SortBy"))
+        assertEquals("Ascending", ascUrl.queryParameter("SortOrder"))
+
+        respond("""{"Items":[{"Id":"movie","Name":"Z Movie"}],"TotalRecordCount":120}""")
+        api.browse("library", 0, "SortName", ascending = false)
+        val descNameUrl = server.takeRequest().requestUrl!!
+        assertEquals("SortName", descNameUrl.queryParameter("SortBy"))
+        assertEquals("Descending", descNameUrl.queryParameter("SortOrder"))
     }
 
     @Test fun `transcoding negotiation requests compatible HLS and selected server tracks`() = runBlocking {
@@ -109,5 +122,30 @@ class JellyfinApiTest {
         listOf("https://user:password@example.com", "https://example.com?api_key=secret", "https://example.com/#fragment", "ftp://example.com").forEach {
             assertThrows(ApiException::class.java) { normalizeServerUrl(it) }
         }
+    }
+
+    @Test fun `episode landscape thumbnails use episode primary image before series parent backdrop`() {
+        val episodeWithPrimary = LibraryItem(
+            id = "ep-1",
+            name = "Pilot",
+            type = "Episode",
+            seriesId = "series-1",
+            seriesPrimaryImageTag = "series-poster-tag",
+            parentBackdropId = "series-1",
+            parentBackdropTags = listOf("series-backdrop-tag"),
+            imageTags = mapOf("Primary" to "ep-1-still-tag"),
+        )
+        val landscapeUrl = api.imageUrl(episodeWithPrimary, backdrop = true, width = 320)!!
+        assertTrue(landscapeUrl.contains("/Items/ep-1/Images/Primary"))
+        assertTrue(landscapeUrl.contains("tag=ep-1-still-tag"))
+
+        val portraitUrl = api.imageUrl(episodeWithPrimary, backdrop = false)!!
+        assertTrue(portraitUrl.contains("/Items/series-1/Images/Primary"))
+        assertTrue(portraitUrl.contains("tag=series-poster-tag"))
+
+        val episodeWithoutPrimary = episodeWithPrimary.copy(id = "ep-2", imageTags = emptyMap())
+        val fallbackLandscapeUrl = api.imageUrl(episodeWithoutPrimary, backdrop = true, width = 320)!!
+        assertTrue(fallbackLandscapeUrl.contains("/Items/series-1/Images/Backdrop/0"))
+        assertTrue(fallbackLandscapeUrl.contains("tag=series-backdrop-tag"))
     }
 }

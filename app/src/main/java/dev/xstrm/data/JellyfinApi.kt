@@ -55,6 +55,8 @@ fun serverMediaUrl(server: String, path: String): HttpUrl {
 fun sameOrigin(a: HttpUrl, b: HttpUrl): Boolean =
     a.scheme == b.scheme && a.host == b.host && a.port == b.port
 
+fun defaultSortAscending(sort: String): Boolean = sort == "SortName"
+
 class JellyfinApi(val session: Session, private val client: OkHttpClient = httpClient()) {
     private val base = session.serverUrl.toHttpUrl()
 
@@ -68,17 +70,29 @@ class JellyfinApi(val session: Session, private val client: OkHttpClient = httpC
         val type: String
         val tag: String?
         when {
+            backdrop && item.isEpisode && item.imageTags.containsKey("Primary") -> {
+                id = item.id; type = "Primary"; tag = item.imageTags["Primary"]
+            }
+            backdrop && item.isEpisode && item.imageTags.containsKey("Thumb") -> {
+                id = item.id; type = "Thumb"; tag = item.imageTags["Thumb"]
+            }
             backdrop && item.backdropTags.isNotEmpty() -> {
                 id = item.id; type = "Backdrop/0"; tag = item.backdropTags.first()
             }
             backdrop && item.parentBackdropId != null && item.parentBackdropTags.isNotEmpty() -> {
                 id = item.parentBackdropId; type = "Backdrop/0"; tag = item.parentBackdropTags.first()
             }
+            backdrop && item.imageTags.containsKey("Thumb") -> {
+                id = item.id; type = "Thumb"; tag = item.imageTags["Thumb"]
+            }
             item.isEpisode && item.seriesId != null && item.seriesPrimaryImageTag != null && !backdrop -> {
                 id = item.seriesId; type = "Primary"; tag = item.seriesPrimaryImageTag
             }
-            item.imageTags.containsKey(if (backdrop) "Thumb" else "Primary") -> {
-                id = item.id; type = if (backdrop) "Thumb" else "Primary"; tag = item.imageTags[type]
+            item.imageTags.containsKey("Primary") -> {
+                id = item.id; type = "Primary"; tag = item.imageTags["Primary"]
+            }
+            item.isEpisode && item.seriesId != null && item.seriesPrimaryImageTag != null -> {
+                id = item.seriesId; type = "Primary"; tag = item.seriesPrimaryImageTag
             }
             else -> return null
         }
@@ -106,11 +120,17 @@ class JellyfinApi(val session: Session, private val client: OkHttpClient = httpC
         "UserId" to session.userId, "Limit" to "16", "Fields" to LIST_FIELDS,
     )).items
 
-    suspend fun browse(parentId: String, start: Int = 0, sort: String = "SortName", favorites: Boolean = false): ItemPage {
+    suspend fun browse(
+        parentId: String,
+        start: Int = 0,
+        sort: String = "SortName",
+        favorites: Boolean = false,
+        ascending: Boolean = defaultSortAscending(sort),
+    ): ItemPage {
         val params = mutableMapOf(
             "Recursive" to "true", "IncludeItemTypes" to "Movie,Series", "Fields" to LIST_FIELDS,
             "StartIndex" to "$start", "Limit" to "60", "SortBy" to sort,
-            "SortOrder" to if (sort == "SortName") "Ascending" else "Descending",
+            "SortOrder" to if (ascending) "Ascending" else "Descending",
         )
         if (parentId.isNotEmpty()) params["ParentId"] = parentId
         if (favorites) params["Filters"] = "IsFavorite"

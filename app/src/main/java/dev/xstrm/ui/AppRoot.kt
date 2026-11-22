@@ -132,7 +132,7 @@ fun AppRoot(viewModel: AppViewModel, onPlay: (LibraryItem, Boolean) -> Unit, onO
                         onSeason = viewModel::selectSeason, onFavorite = viewModel::toggleFavorite, onPlayed = viewModel::togglePlayed)
                     libraryId != null -> BrowserScreen(libraryName, browse, api,
                         onBack = { libraryId = null }, onItem = openItem, onMore = viewModel::loadMore,
-                        onSort = { viewModel.browse(libraryId.orEmpty(), it, favorites) })
+                        onSort = { sort, ascending -> viewModel.browse(libraryId.orEmpty(), sort, favorites, ascending) })
                     tab == "library" -> LibraryScreen(home, api, openLibrary, viewModel::refreshHome)
                     tab == "search" -> SearchScreen(search, api, viewModel::search, openItem)
                     tab == "settings" -> SettingsScreen(connected, preferences, viewModel.graph.preferences::update, viewModel::disconnect, onOpenStrm)

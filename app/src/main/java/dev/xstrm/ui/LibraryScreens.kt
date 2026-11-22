@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
@@ -55,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.xstrm.data.JellyfinApi
 import dev.xstrm.data.LibraryItem
+import dev.xstrm.data.defaultSortAscending
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.util.Locale
 
@@ -179,12 +182,38 @@ private fun CollectionRow(name: String, description: String, icon: androidx.comp
 }
 
 @Composable
-fun BrowserScreen(title: String, state: BrowseState, api: JellyfinApi, onBack: () -> Unit, onItem: (LibraryItem) -> Unit, onMore: () -> Unit, onSort: (String) -> Unit) {
+fun BrowserScreen(
+    title: String,
+    state: BrowseState,
+    api: JellyfinApi,
+    onBack: () -> Unit,
+    onItem: (LibraryItem) -> Unit,
+    onMore: () -> Unit,
+    onSort: (String, Boolean) -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(title, if (state.loading && state.items.isEmpty()) "正在读取媒体库" else "${state.total} 部影片", onBack)
-        Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("SortName" to "名称", "DateCreated" to "最近添加", "ProductionYear" to "年份").forEach { (value, label) ->
-                FilterChip(selected = state.sort == value, onClick = { onSort(value) }, label = { Text(label, fontSize = 12.sp) })
+        LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf("SortName" to "名称", "DateCreated" to "最近添加", "ProductionYear" to "年份"), key = { it.first }) { (value, label) ->
+                val selected = state.sort == value
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        val nextAscending = if (selected) !state.ascending else defaultSortAscending(value)
+                        onSort(value, nextAscending)
+                    },
+                    label = { Text(label, fontSize = 12.sp) },
+                )
+            }
+            item(key = "sort_order") {
+                val directionLabel = if (state.ascending) "升序" else "降序"
+                val directionIcon = if (state.ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward
+                FilterChip(
+                    selected = false,
+                    onClick = { onSort(state.sort, !state.ascending) },
+                    leadingIcon = { Icon(directionIcon, directionLabel, Modifier.size(16.dp)) },
+                    label = { Text(directionLabel, fontSize = 12.sp) },
+                )
             }
         }
         Box(Modifier.weight(1f)) {

@@ -13,7 +13,7 @@ data class Session(
     val serverName: String = "Jellyfin",
 ) {
     fun authorization(): String = "MediaBrowser Client=\"XStream\", Device=\"Android\", " +
-        "DeviceId=\"$deviceId\", Version=\"0.1.1\", Token=\"$accessToken\""
+        "DeviceId=\"$deviceId\", Version=\"0.1.2\", Token=\"$accessToken\""
 }
 
 @Serializable
