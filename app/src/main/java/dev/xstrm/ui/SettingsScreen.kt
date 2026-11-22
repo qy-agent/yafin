@@ -54,6 +54,22 @@ fun SettingsScreen(session: Session, preferences: PlayerPreferences, update: ((P
             }
         }
         item {
+            SettingsSection("界面外观") {
+                Text("主题模式", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        item {
+                            FilterChip(
+                                selected = ThemeMode.fromId(preferences.themeMode) == mode,
+                                onClick = { update { it.copy(themeMode = mode.id) } },
+                                label = { Text(mode.label, fontSize = 12.sp) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
             SettingsSection("播放偏好") {
                 PreferenceSwitch("优先直连", "直接播放原片；格式不兼容时尝试服务器转码", !preferences.forceTranscode) { checked -> update { it.copy(forceTranscode = !checked) } }
                 Text("服务器转码码率上限", fontWeight = FontWeight.Medium, fontSize = 14.sp)
@@ -109,7 +125,7 @@ fun SettingsScreen(session: Session, preferences: PlayerPreferences, update: ((P
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Brand()
-                Text("0.1.2 · 为你的 Jellyfin 媒体库而做", fontSize = 12.sp, color = Muted)
+                Text("0.1.3 · 为你的 Jellyfin 媒体库而做", fontSize = 12.sp, color = Muted)
             }
         }
     }

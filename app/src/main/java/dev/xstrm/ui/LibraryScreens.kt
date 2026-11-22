@@ -121,7 +121,7 @@ private fun Hero(item: LibraryItem, api: JellyfinApi, onDetails: () -> Unit, onP
                 Text(String.format(Locale.US, "%.1f", item.rating), color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             Text(item.displayName, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(metadata(item), color = Color(0xFFC5CBD3), fontSize = 12.sp, maxLines = 1)
+            Text(metadata(item), color = Muted, fontSize = 12.sp, maxLines = 1)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PlayButton(if (item.resumeMs > 0) "继续观看" else if (item.isSeries) "查看剧集" else "播放影片", onClick = onPlay)
                 OutlinedButton(onClick = onDetails, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(48.dp)) { Text("详情") }

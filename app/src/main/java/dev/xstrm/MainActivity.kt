@@ -8,6 +8,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.xstrm.data.ApiException
@@ -15,6 +17,7 @@ import dev.xstrm.player.PlayerActivity
 import dev.xstrm.player.StrmParser
 import dev.xstrm.ui.AppRoot
 import dev.xstrm.ui.AppViewModel
+import dev.xstrm.ui.ThemeMode
 import dev.xstrm.ui.XStreamTheme
 import dev.xstrm.ui.userMessage
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +37,8 @@ class MainActivity : ComponentActivity() {
         val graph = (application as XStreamApplication).graph
         setContent {
             appViewModel = viewModel(factory = AppViewModel.factory(graph))
-            XStreamTheme {
+            val preferences by appViewModel.preferences.collectAsStateWithLifecycle()
+            XStreamTheme(themeMode = ThemeMode.fromId(preferences.themeMode)) {
                 AppRoot(appViewModel,
                     onPlay = { item, resume -> PlayerActivity.play(this, item, resume) },
                     onOpenStrm = { openStrm.launch(arrayOf("*/*")) },

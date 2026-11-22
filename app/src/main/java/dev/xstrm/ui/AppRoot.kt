@@ -150,7 +150,7 @@ fun LoginScreen(state: LoginState, modifier: Modifier = Modifier, onConnect: (St
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-    Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF253125), Ink), radius = 950f))) {
+    Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(LoginGlow, Ink), radius = 950f))) {
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -176,7 +176,7 @@ fun LoginScreen(state: LoginState, modifier: Modifier = Modifier, onConnect: (St
                     if (state.error != null) Text(state.error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                     Button(onClick = { onConnect(server, username, password) }, Modifier.fillMaxWidth().height(50.dp),
                         enabled = !state.loading && server.isNotBlank() && username.isNotBlank(), shape = RoundedCornerShape(12.dp)) {
-                        if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Ink) else Text("连接 Jellyfin", fontWeight = FontWeight.Bold)
+                        if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary) else Text("连接 Jellyfin", fontWeight = FontWeight.Bold)
                     }
                 }
                 TextButton(onClick = onOpenStrm, Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) {

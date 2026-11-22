@@ -57,8 +57,8 @@ import java.util.Locale
 @Composable
 fun Brand(modifier: Modifier = Modifier, large: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(if (large) 56.dp else 38.dp))
-        Spacer(Modifier.width(6.dp))
+        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(if (large) 56.dp else 38.dp).clip(RoundedCornerShape(if (large) 14.dp else 10.dp)))
+        Spacer(Modifier.width(8.dp))
         Text("XStream", fontSize = if (large) 30.sp else 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
     }
 }
@@ -73,8 +73,8 @@ fun Artwork(url: String?, session: Session?, modifier: Modifier = Modifier, desc
             .apply { if (session != null) httpHeaders(NetworkHeaders.Builder().set("Authorization", session.authorization()).build()) }
             .build()
     }
-    Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF29332D), Panel, Color(0xFF222935)))), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.Movie, null, Modifier.size(44.dp), tint = Color.White.copy(alpha = 0.15f))
+    Box(modifier.background(Brush.linearGradient(ArtworkGradient)), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.Movie, null, Modifier.size(44.dp), tint = ArtworkIconTint)
         if (url != null) AsyncImage(request, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
@@ -85,7 +85,7 @@ fun MediaCard(item: LibraryItem, api: JellyfinApi, modifier: Modifier = Modifier
         Box(Modifier.fillMaxWidth().aspectRatio(if (landscape) 1.7f else 2f / 3f).clip(RoundedCornerShape(12.dp))) {
             Artwork(api.imageUrl(item, backdrop = landscape), api.session, Modifier.fillMaxSize(), item.displayName)
             if (item.userData.played) Icon(Icons.Rounded.Check, "已看完", Modifier.align(Alignment.TopEnd).padding(7.dp)
-                .clip(RoundedCornerShape(50)).background(Accent).padding(3.dp).size(14.dp), tint = Ink)
+                .clip(RoundedCornerShape(50)).background(Accent).padding(3.dp).size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)
             if (!landscape && item.rating != null) Text(String.format(Locale.US, "%.1f", item.rating), Modifier.align(Alignment.TopStart)
                 .padding(7.dp).clip(RoundedCornerShape(5.dp)).background(Ink.copy(alpha = 0.82f)).padding(horizontal = 5.dp, vertical = 2.dp),
                 color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)

@@ -36,11 +36,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -136,61 +139,63 @@ fun PlayerScreen(
                 })
             })
             if (visible && !locked) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent, Color.Black.copy(alpha = 0.85f)))))
-                Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
-                    Column(Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(state.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val subtitle = listOfNotNull(state.method.ifBlank { null }, state.colorBadge).joinToString(" · ")
-                        Text(if (state.syncWarning) "进度同步暂时失败，正在重试" else subtitle, fontSize = 10.sp, color = if (state.syncWarning) Muted else Accent)
-                    }
-                    if (player != null && state.error == null) {
-                        IconButton(onClick = { dialog = "subtitles"; interaction++ }) { Icon(Icons.Rounded.Subtitles, "字幕") }
-                        IconButton(onClick = { dialog = "audio"; interaction++ }) { Icon(Icons.AutoMirrored.Rounded.VolumeUp, "音轨") }
-                        if (state.pipSupported) IconButton(onClick = onPip) { Icon(Icons.Rounded.PictureInPictureAlt, "小窗播放") }
-                    }
-                }
-                if (!state.loading && state.error == null && player != null) {
-                    Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(34.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { onSeek(state.position - 10_000); interaction++ }, enabled = state.seekable, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Replay10, "后退十秒", Modifier.size(30.dp)) }
-                        IconButton(onClick = {
-                            if (state.ended) { onSeek(0); player.play() }
-                            else if (player.playWhenReady) player.pause() else player.play()
-                            interaction++
-                        }, modifier = Modifier.size(68.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))) {
-                            Icon(if (player.playWhenReady && !state.ended) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                if (player.playWhenReady && !state.ended) "暂停" else "播放", Modifier.size(44.dp))
+                CompositionLocalProvider(LocalContentColor provides Color.White) {
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent, Color.Black.copy(alpha = 0.85f)))))
+                    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
+                        Column(Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(state.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val subtitle = listOfNotNull(state.method.ifBlank { null }, state.colorBadge).joinToString(" · ")
+                            Text(if (state.syncWarning) "进度同步暂时失败，正在重试" else subtitle, fontSize = 10.sp, color = if (state.syncWarning) Muted else Color(0xFFB6EE80))
                         }
-                        IconButton(onClick = { onSeek(state.position + 10_000); interaction++ }, enabled = state.seekable, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Forward10, "前进十秒", Modifier.size(30.dp)) }
-                    }
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 26.dp, vertical = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(formatTime(scrubbing?.toLong() ?: state.position), fontSize = 11.sp)
-                            Slider(value = (scrubbing ?: state.position.toFloat()).coerceIn(0f, state.duration.coerceAtLeast(1).toFloat()),
-                                onValueChange = { scrubbing = it; interaction++ }, onValueChangeFinished = { scrubbing?.let { onSeek(it.toLong()) }; scrubbing = null },
-                                valueRange = 0f..state.duration.coerceAtLeast(1).toFloat(), enabled = state.seekable && state.duration > 0, modifier = Modifier.weight(1f))
-                            Text(if (state.duration > 0) formatTime(state.duration) else "直播", fontSize = 11.sp)
+                        if (player != null && state.error == null) {
+                            IconButton(onClick = { dialog = "subtitles"; interaction++ }) { Icon(Icons.Rounded.Subtitles, "字幕") }
+                            IconButton(onClick = { dialog = "audio"; interaction++ }) { Icon(Icons.AutoMirrored.Rounded.VolumeUp, "音轨") }
+                            if (state.pipSupported) IconButton(onClick = onPip) { Icon(Icons.Rounded.PictureInPictureAlt, "小窗播放") }
                         }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { dialog = "speed"; interaction++ }) { Text("${formatSpeed(state.speed)} 倍速", fontSize = 12.sp) }
-                            TextButton(onClick = {
-                                resizeMode = when (resizeMode) { AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
+                    }
+                    if (!state.loading && state.error == null && player != null) {
+                        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(34.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { onSeek(state.position - 10_000); interaction++ }, enabled = state.seekable, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Replay10, "后退十秒", Modifier.size(30.dp)) }
+                            IconButton(onClick = {
+                                if (state.ended) { onSeek(0); player.play() }
+                                else if (player.playWhenReady) player.pause() else player.play()
                                 interaction++
-                            }) {
-                                Icon(Icons.Rounded.Fullscreen, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp))
-                                Text(when (resizeMode) { AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "裁剪"; AspectRatioFrameLayout.RESIZE_MODE_FILL -> "拉伸"; else -> "适应" }, fontSize = 12.sp)
+                            }, modifier = Modifier.size(68.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))) {
+                                Icon(if (player.playWhenReady && !state.ended) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    if (player.playWhenReady && !state.ended) "暂停" else "播放", Modifier.size(44.dp))
                             }
-                            TextButton(onClick = { dialog = "hdr"; interaction++ }) {
-                                Text(state.colorBadge ?: "色彩", fontSize = 12.sp)
+                            IconButton(onClick = { onSeek(state.position + 10_000); interaction++ }, enabled = state.seekable, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Forward10, "前进十秒", Modifier.size(30.dp)) }
+                        }
+                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 26.dp, vertical = 8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(formatTime(scrubbing?.toLong() ?: state.position), fontSize = 11.sp)
+                                Slider(value = (scrubbing ?: state.position.toFloat()).coerceIn(0f, state.duration.coerceAtLeast(1).toFloat()),
+                                    onValueChange = { scrubbing = it; interaction++ }, onValueChangeFinished = { scrubbing?.let { onSeek(it.toLong()) }; scrubbing = null },
+                                    valueRange = 0f..state.duration.coerceAtLeast(1).toFloat(), enabled = state.seekable && state.duration > 0, modifier = Modifier.weight(1f))
+                                Text(if (state.duration > 0) formatTime(state.duration) else "直播", fontSize = 11.sp)
                             }
-                            Spacer(Modifier.weight(1f))
-                            IconButton(onClick = { locked = true; visible = false }) { Icon(Icons.Rounded.LockOpen, "锁定控制", Modifier.size(20.dp)) }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { dialog = "speed"; interaction++ }) { Text("${formatSpeed(state.speed)} 倍速", fontSize = 12.sp, color = Color.White) }
+                                TextButton(onClick = {
+                                    resizeMode = when (resizeMode) { AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
+                                    interaction++
+                                }) {
+                                    Icon(Icons.Rounded.Fullscreen, null, Modifier.size(17.dp), tint = Color.White); Spacer(Modifier.width(5.dp))
+                                    Text(when (resizeMode) { AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "裁剪"; AspectRatioFrameLayout.RESIZE_MODE_FILL -> "拉伸"; else -> "适应" }, fontSize = 12.sp, color = Color.White)
+                                }
+                                TextButton(onClick = { dialog = "hdr"; interaction++ }) {
+                                    Text(state.colorBadge ?: "色彩", fontSize = 12.sp, color = Color.White)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                IconButton(onClick = { locked = true; visible = false }) { Icon(Icons.Rounded.LockOpen, "锁定控制", Modifier.size(20.dp)) }
+                            }
                         }
                     }
                 }
             }
             if (locked) IconButton(onClick = { locked = false; visible = true; interaction++ }, modifier = Modifier.align(Alignment.CenterEnd).padding(20.dp)
-                .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))) { Icon(Icons.Rounded.Lock, "解锁控制") }
+                .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))) { Icon(Icons.Rounded.Lock, "解锁控制", tint = Color.White) }
             if (flash != null) Text(flash.orEmpty(), Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp)).background(Ink.copy(alpha = 0.9f)).padding(20.dp), fontWeight = FontWeight.Bold, fontSize = 18.sp)
             if (state.loading || state.buffering && !visible) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 2.dp)
@@ -272,7 +277,7 @@ private fun TrackDialog(player: ExoPlayer, plan: PlaybackPlan?, type: Int, onDis
 private fun ChoiceRow(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = selected, onClick = onClick, enabled = enabled)
-        Text(label, fontSize = 14.sp, color = if (enabled) Color.White else Muted)
+        Text(label, fontSize = 14.sp, color = if (enabled) MaterialTheme.colorScheme.onSurface else Muted)
     }
 }
 

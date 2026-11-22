@@ -65,6 +65,7 @@ data class PlayerPreferences(
     val speed: Float = 1f,
     val autoPip: Boolean = false,
     val hdrMode: String = "auto",
+    val themeMode: String = "light",
 )
 
 class PreferencesStore(context: Context) {
@@ -76,6 +77,7 @@ class PreferencesStore(context: Context) {
         speed = prefs.getFloat("speed", 1f),
         autoPip = prefs.getBoolean("pip", false),
         hdrMode = prefs.getString("hdr_mode", "auto") ?: "auto",
+        themeMode = prefs.getString("theme_mode", "light") ?: "light",
     ))
     val state = mutable.asStateFlow()
     fun update(transform: (PlayerPreferences) -> PlayerPreferences) {
@@ -83,6 +85,6 @@ class PreferencesStore(context: Context) {
         mutable.value = value
         prefs.edit().putBoolean("transcode", value.forceTranscode).putString("subtitles", value.subtitleLanguage)
             .putInt("bitrate", value.maxBitrate).putFloat("speed", value.speed).putBoolean("pip", value.autoPip)
-            .putString("hdr_mode", value.hdrMode).apply()
+            .putString("hdr_mode", value.hdrMode).putString("theme_mode", value.themeMode).apply()
     }
 }

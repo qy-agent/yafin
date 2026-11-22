@@ -18,6 +18,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -40,6 +41,7 @@ import dev.xstrm.data.ApiException
 import dev.xstrm.data.JellyfinApi
 import dev.xstrm.data.LibraryItem
 import dev.xstrm.data.MediaSource
+import dev.xstrm.ui.ThemeMode
 import dev.xstrm.ui.XStreamTheme
 import dev.xstrm.ui.userMessage
 import java.util.concurrent.TimeUnit
@@ -89,7 +91,11 @@ class PlayerActivity : ComponentActivity() {
         )
         if (strmContent == null) graph.session.value?.let { api = graph.api(it) }
         setContent {
-            XStreamTheme {
+            val preferences by graph.preferences.state.collectAsStateWithLifecycle()
+            XStreamTheme(
+                themeMode = ThemeMode.fromId(preferences.themeMode),
+                updateSystemBars = false,
+            ) {
                 PlayerScreen(player, state, plan,
                     onBack = { finish() }, onSeek = ::seek,
                     onRetry = { load(forceTranscode = plan?.method == PlayMethod.TRANSCODE || graph.preferences.state.value.forceTranscode, position = state.position) },
@@ -163,7 +169,7 @@ class PlayerActivity : ComponentActivity() {
             .readTimeout(30, TimeUnit.SECONDS)
             .addNetworkInterceptor(PlaybackHeadersInterceptor(session?.serverUrl?.toHttpUrl(), session?.authorization(), resolved.url, resolved.headers))
             .build()
-        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("XStream/0.1.2")
+        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("XStream/0.1.3")
         val mimeType = StreamTypeDetector.detect(resolved.url, resolved.source.container, streamClient)
         displayCapabilities = DisplayColorCapabilities.detect(this)
         state = state.copy(
