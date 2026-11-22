@@ -71,6 +71,7 @@ import androidx.media3.ui.PlayerView
 import dev.yafin.ui.Accent
 import dev.yafin.ui.Ink
 import dev.yafin.ui.Muted
+import dev.yafin.ui.OverlayAccent
 import dev.yafin.ui.PlayButton
 import dev.yafin.ui.formatTime
 import java.util.Locale
@@ -146,7 +147,7 @@ fun PlayerScreen(
                         Column(Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(state.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val subtitle = listOfNotNull(state.method.ifBlank { null }, state.colorBadge).joinToString(" · ")
-                            Text(if (state.syncWarning) "进度同步暂时失败，正在重试" else subtitle, fontSize = 10.sp, color = if (state.syncWarning) Muted else Color(0xFFB6EE80))
+                            Text(if (state.syncWarning) "进度同步暂时失败，正在重试" else subtitle, fontSize = 10.sp, color = if (state.syncWarning) Muted else OverlayAccent)
                         }
                         if (player != null && state.error == null) {
                             IconButton(onClick = { dialog = "subtitles"; interaction++ }) { Icon(Icons.Rounded.Subtitles, "字幕") }

@@ -116,6 +116,19 @@ class JellyfinApi(val session: Session, private val client: OkHttpClient = httpC
         "SortBy" to "DateCreated", "SortOrder" to "Descending", "Fields" to LIST_FIELDS,
     )).items
 
+    suspend fun featuredItems(random: Boolean, limit: Int = HeroPosterMode.COUNT): List<LibraryItem> {
+        val params = mutableMapOf(
+            "Limit" to "$limit",
+            "Recursive" to "true",
+            "IncludeItemTypes" to "Movie,Series",
+            "SortBy" to if (random) "Random" else "DateCreated",
+            "Fields" to LIST_FIELDS,
+            "EnableImageTypes" to "Primary,Backdrop,Thumb",
+        )
+        if (!random) params["SortOrder"] = "Descending"
+        return get<ItemPage>("Users/${session.userId}/Items", params).items
+    }
+
     suspend fun nextUp(): List<LibraryItem> = get<ItemPage>("Shows/NextUp", mapOf(
         "UserId" to session.userId, "Limit" to "16", "Fields" to LIST_FIELDS,
     )).items

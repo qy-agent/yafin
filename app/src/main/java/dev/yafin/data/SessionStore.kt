@@ -58,6 +58,16 @@ class SessionStore(context: Context) {
     companion object { private const val KEY_ALIAS = "yafin_session_v1" }
 }
 
+enum class HeroPosterMode(val id: String, val label: String, val badge: String) {
+    LATEST("latest", "最新 3 部", "最新推荐"),
+    RANDOM("random", "随机选取", "随机推荐");
+
+    companion object {
+        const val COUNT = 3
+        fun fromId(id: String?): HeroPosterMode = entries.firstOrNull { it.id == id } ?: LATEST
+    }
+}
+
 data class PlayerPreferences(
     val forceTranscode: Boolean = false,
     val subtitleLanguage: String = "zh",
@@ -66,6 +76,8 @@ data class PlayerPreferences(
     val autoPip: Boolean = false,
     val hdrMode: String = "auto",
     val themeMode: String = "light",
+    val themeColor: String = "green",
+    val heroPosterMode: String = HeroPosterMode.LATEST.id,
 )
 
 class PreferencesStore(context: Context) {
@@ -78,6 +90,8 @@ class PreferencesStore(context: Context) {
         autoPip = prefs.getBoolean("pip", false),
         hdrMode = prefs.getString("hdr_mode", "auto") ?: "auto",
         themeMode = prefs.getString("theme_mode", "light") ?: "light",
+        themeColor = prefs.getString("theme_color", "green") ?: "green",
+        heroPosterMode = prefs.getString("hero_poster_mode", HeroPosterMode.LATEST.id) ?: HeroPosterMode.LATEST.id,
     ))
     val state = mutable.asStateFlow()
     fun update(transform: (PlayerPreferences) -> PlayerPreferences) {
@@ -85,6 +99,7 @@ class PreferencesStore(context: Context) {
         mutable.value = value
         prefs.edit().putBoolean("transcode", value.forceTranscode).putString("subtitles", value.subtitleLanguage)
             .putInt("bitrate", value.maxBitrate).putFloat("speed", value.speed).putBoolean("pip", value.autoPip)
-            .putString("hdr_mode", value.hdrMode).putString("theme_mode", value.themeMode).apply()
+            .putString("hdr_mode", value.hdrMode).putString("theme_mode", value.themeMode)
+            .putString("theme_color", value.themeColor).putString("hero_poster_mode", value.heroPosterMode).apply()
     }
 }

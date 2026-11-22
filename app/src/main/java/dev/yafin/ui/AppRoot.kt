@@ -68,6 +68,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.yafin.data.HeroPosterMode
 import dev.yafin.data.LibraryItem
 
 @Composable
@@ -136,7 +137,7 @@ fun AppRoot(viewModel: AppViewModel, onPlay: (LibraryItem, Boolean) -> Unit, onO
                     tab == "library" -> LibraryScreen(home, api, openLibrary, viewModel::refreshHome)
                     tab == "search" -> SearchScreen(search, api, viewModel::search, openItem)
                     tab == "settings" -> SettingsScreen(connected, preferences, viewModel.graph.preferences::update, viewModel::disconnect, onOpenStrm)
-                    else -> HomeScreen(home, api, onItem = openItem, onPlay = onPlay, onRefresh = viewModel::refreshHome,
+                    else -> HomeScreen(home, HeroPosterMode.fromId(preferences.heroPosterMode), api, onItem = openItem, onPlay = onPlay, onRefresh = viewModel::refreshHome,
                         onLibrary = { id, name -> openLibrary(id, name, false) }, onSearch = { tab = "search" })
                 }
             }

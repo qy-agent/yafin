@@ -1,5 +1,6 @@
 package dev.yafin.ui
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,9 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -44,6 +48,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,18 +62,27 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.yafin.data.HeroPosterMode
 import dev.yafin.data.JellyfinApi
 import dev.yafin.data.LibraryItem
 import dev.yafin.data.defaultSortAscending
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import java.util.Locale
+
+private const val HERO_ROTATE_INTERVAL_MS = 5_000L
 
 @Composable
 fun HomeScreen(
-    state: HomeState, api: JellyfinApi,
+    state: HomeState, heroMode: HeroPosterMode, api: JellyfinApi,
     onItem: (LibraryItem) -> Unit, onPlay: (LibraryItem, Boolean) -> Unit,
     onRefresh: () -> Unit, onLibrary: (String, String) -> Unit, onSearch: () -> Unit,
 ) {
+    val heroItems = remember(state.featured, state.movies, state.series, state.resume, heroMode) {
+        if (state.featured.isNotEmpty()) state.featured
+        else selectHeroPosters(emptyList(), state.movies, state.series, state.resume, heroMode)
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -75,14 +91,13 @@ fun HomeScreen(
                 IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, "搜索") }
             }
         }
-        if (state.loading && state.movies.isEmpty() && state.resume.isEmpty() && state.series.isEmpty()) {
+        if (state.loading && state.featured.isEmpty() && state.movies.isEmpty() && state.resume.isEmpty() && state.series.isEmpty()) {
             item { Loading() }
         } else {
             if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) }
             if (state.error != null) item { EmptyState("暂时无法加载媒体库", state.error, retry = onRefresh) }
-            val hero = state.resume.firstOrNull() ?: state.movies.firstOrNull() ?: state.series.firstOrNull()
-            if (hero != null) item {
-                Hero(hero, api, onDetails = { onItem(hero) }, onPlay = { if (hero.isSeries) onItem(hero) else onPlay(hero, hero.resumeMs > 0) })
+            if (heroItems.isNotEmpty()) item {
+                HeroCarousel(heroItems, heroMode, api, onItem = onItem, onPlay = onPlay)
             }
             if (state.libraries.isNotEmpty()) item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -94,7 +109,7 @@ fun HomeScreen(
             if (state.nextUp.isNotEmpty()) item { MediaShelf("接着看下一集", state.nextUp, api, true, onItem) }
             if (state.movies.isNotEmpty()) item { MediaShelf("最近添加的电影", state.movies, api, false, onItem) }
             if (state.series.isNotEmpty()) item { MediaShelf("最近添加的剧集", state.series, api, false, onItem) }
-            if (hero == null && state.error == null) item {
+            if (heroItems.isEmpty() && state.error == null) item {
                 EmptyState("这里还没有影片", "在 Jellyfin 中添加电影或剧集媒体库后，刷新即可看到。")
             }
         }
@@ -102,13 +117,98 @@ fun HomeScreen(
 }
 
 @Composable
-private fun Hero(item: LibraryItem, api: JellyfinApi, onDetails: () -> Unit, onPlay: () -> Unit) {
-    Box(Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(340.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onDetails)) {
+private fun HeroCarousel(
+    items: List<LibraryItem>,
+    heroMode: HeroPosterMode,
+    api: JellyfinApi,
+    onItem: (LibraryItem) -> Unit,
+    onPlay: (LibraryItem, Boolean) -> Unit,
+) {
+    val pagerState = rememberPagerState(pageCount = { items.size })
+    val scope = rememberCoroutineScope()
+    val itemKeys = remember(items) { items.map { it.id } }
+    LaunchedEffect(itemKeys) {
+        if (pagerState.currentPage != 0) pagerState.scrollToPage(0)
+    }
+    LaunchedEffect(itemKeys, pagerState.isScrollInProgress) {
+        if (items.size > 1 && !pagerState.isScrollInProgress) {
+            while (true) {
+                delay(HERO_ROTATE_INTERVAL_MS)
+                val nextPage = (pagerState.currentPage + 1) % items.size
+                pagerState.animateScrollToPage(nextPage)
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        HorizontalPager(
+            state = pagerState,
+            contentPadding = PaddingValues(horizontal = 24.dp),
+            pageSpacing = 12.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            val item = items[page]
+            HeroCard(
+                item = item,
+                badge = if (item.resumeMs > 0) "继续你的故事" else heroMode.badge,
+                pageLabel = if (items.size > 1) "${page + 1} / ${items.size}" else null,
+                api = api,
+                onDetails = { onItem(item) },
+                onPlay = { if (item.isSeries) onItem(item) else onPlay(item, item.resumeMs > 0) },
+            )
+        }
+        if (items.size > 1) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(items.size) { index ->
+                    val selected = pagerState.currentPage == index
+                    val width by animateDpAsState(if (selected) 22.dp else 7.dp, label = "heroIndicatorWidth")
+                    Box(
+                        Modifier
+                            .height(7.dp)
+                            .width(width)
+                            .clip(CircleShape)
+                            .background(if (selected) Accent else Muted.copy(alpha = 0.35f))
+                            .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroCard(
+    item: LibraryItem,
+    badge: String,
+    pageLabel: String?,
+    api: JellyfinApi,
+    onDetails: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onDetails)) {
         Artwork(api.imageUrl(item, backdrop = true, width = 1280), api.session, Modifier.fillMaxSize(), item.displayName)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.06f), Ink.copy(alpha = 0.30f), Ink.copy(alpha = 0.95f)))))
-        Text(if (item.resumeMs > 0) "继续你的故事" else "来自你的媒体库", Modifier.align(Alignment.TopStart).padding(20.dp)
-            .clip(RoundedCornerShape(6.dp)).background(Ink.copy(alpha = 0.65f)).padding(horizontal = 10.dp, vertical = 6.dp),
-            fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Accent, letterSpacing = 1.sp)
+        Row(
+            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(20.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                badge,
+                Modifier.clip(RoundedCornerShape(6.dp)).background(Ink.copy(alpha = 0.65f)).padding(horizontal = 10.dp, vertical = 6.dp),
+                fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Accent, letterSpacing = 1.sp,
+            )
+            if (pageLabel != null) {
+                Text(
+                    pageLabel,
+                    Modifier.clip(RoundedCornerShape(6.dp)).background(Ink.copy(alpha = 0.65f)).padding(horizontal = 8.dp, vertical = 5.dp),
+                    fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Muted,
+                )
+            }
+        }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             if (item.rating != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Star, null, Modifier.size(15.dp), tint = Accent); Spacer(Modifier.width(5.dp))

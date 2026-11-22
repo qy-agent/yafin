@@ -17,6 +17,7 @@ import dev.yafin.player.PlayerActivity
 import dev.yafin.player.StrmParser
 import dev.yafin.ui.AppRoot
 import dev.yafin.ui.AppViewModel
+import dev.yafin.ui.ThemeColor
 import dev.yafin.ui.ThemeMode
 import dev.yafin.ui.YafinTheme
 import dev.yafin.ui.userMessage
@@ -38,7 +39,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             appViewModel = viewModel(factory = AppViewModel.factory(graph))
             val preferences by appViewModel.preferences.collectAsStateWithLifecycle()
-            YafinTheme(themeMode = ThemeMode.fromId(preferences.themeMode)) {
+            YafinTheme(
+                themeMode = ThemeMode.fromId(preferences.themeMode),
+                themeColor = ThemeColor.fromId(preferences.themeColor),
+            ) {
                 AppRoot(appViewModel,
                     onPlay = { item, resume -> PlayerActivity.play(this, item, resume) },
                     onOpenStrm = { openStrm.launch(arrayOf("*/*")) },

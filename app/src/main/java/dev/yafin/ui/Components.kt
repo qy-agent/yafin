@@ -57,7 +57,7 @@ import java.util.Locale
 @Composable
 fun Brand(modifier: Modifier = Modifier, large: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(if (large) 56.dp else 38.dp).clip(RoundedCornerShape(if (large) 14.dp else 10.dp)))
+        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(if (large) 52.dp else 34.dp))
         Spacer(Modifier.width(8.dp))
         Text("Yafin", fontSize = if (large) 30.sp else 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
     }

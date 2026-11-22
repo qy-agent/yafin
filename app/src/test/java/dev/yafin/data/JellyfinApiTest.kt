@@ -148,4 +148,24 @@ class JellyfinApiTest {
         assertTrue(fallbackLandscapeUrl.contains("/Items/series-1/Images/Backdrop/0"))
         assertTrue(fallbackLandscapeUrl.contains("tag=series-backdrop-tag"))
     }
+
+    @Test fun `featured items request latest 3 or random 3 movies and series`() = runBlocking {
+        respond("""{"Items":[{"Id":"m1","Name":"Latest 1"},{"Id":"s1","Name":"Latest 2"},{"Id":"m2","Name":"Latest 3"}]}""")
+        val latest = api.featuredItems(random = false)
+        assertEquals(3, latest.size)
+        val latestUrl = server.takeRequest().requestUrl!!
+        assertEquals("3", latestUrl.queryParameter("Limit"))
+        assertEquals("Movie,Series", latestUrl.queryParameter("IncludeItemTypes"))
+        assertEquals("DateCreated", latestUrl.queryParameter("SortBy"))
+        assertEquals("Descending", latestUrl.queryParameter("SortOrder"))
+
+        respond("""{"Items":[{"Id":"r1","Name":"Rand 1"},{"Id":"r2","Name":"Rand 2"},{"Id":"r3","Name":"Rand 3"}]}""")
+        val random = api.featuredItems(random = true)
+        assertEquals(3, random.size)
+        val randomUrl = server.takeRequest().requestUrl!!
+        assertEquals("3", randomUrl.queryParameter("Limit"))
+        assertEquals("Movie,Series", randomUrl.queryParameter("IncludeItemTypes"))
+        assertEquals("Random", randomUrl.queryParameter("SortBy"))
+        assertEquals(null, randomUrl.queryParameter("SortOrder"))
+    }
 }

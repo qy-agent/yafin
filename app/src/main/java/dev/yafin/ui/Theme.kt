@@ -2,6 +2,7 @@ package dev.yafin.ui
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -31,6 +32,7 @@ data class YafinPalette(
     val ink: Color,
     val panel: Color,
     val accent: Color,
+    val overlayAccent: Color,
     val muted: Color,
     val divider: Color,
     val loginGlow: Color,
@@ -38,31 +40,270 @@ data class YafinPalette(
     val artworkIconTint: Color,
 )
 
-private val LightPalette = YafinPalette(
-    isDark = false,
-    ink = Color(0xFFF6F8F4),
-    panel = Color(0xFFECF1E8),
-    accent = Color(0xFF2E6B1E),
-    muted = Color(0xFF5A6457),
-    divider = Color(0xFFD5DDD0),
-    loginGlow = Color(0xFFDDF2C9),
-    artworkGradient = listOf(Color(0xFFDCE7D6), Color(0xFFECF1E8), Color(0xFFD8E2E8)),
-    artworkIconTint = Color(0xFF2E6B1E).copy(alpha = 0.22f),
+private data class ThemeColorSpec(
+    val lightPalette: YafinPalette,
+    val darkPalette: YafinPalette,
+    val lightColors: ColorScheme,
+    val darkColors: ColorScheme,
 )
 
-private val DarkPalette = YafinPalette(
-    isDark = true,
-    ink = Color(0xFF101216),
-    panel = Color(0xFF1B1E24),
-    accent = Color(0xFFB6EE80),
-    muted = Color(0xFF9CA4B1),
-    divider = Color(0xFF2B3038),
-    loginGlow = Color(0xFF253125),
-    artworkGradient = listOf(Color(0xFF29332D), Color(0xFF1B1E24), Color(0xFF222935)),
-    artworkIconTint = Color.White.copy(alpha = 0.15f),
-)
+private fun buildThemeSpec(
+    lightInk: Color,
+    lightPanel: Color,
+    lightAccent: Color,
+    lightMuted: Color,
+    lightDivider: Color,
+    lightLoginGlow: Color,
+    lightArtworkGradient: List<Color>,
+    lightPrimaryContainer: Color,
+    lightOnPrimaryContainer: Color,
+    lightSecondary: Color,
+    lightSecondaryContainer: Color,
+    lightOnSecondaryContainer: Color,
+    lightOnSurface: Color,
+    darkAccent: Color,
+    darkLoginGlow: Color,
+    darkArtworkGradient: List<Color>,
+    darkPrimaryContainer: Color,
+    darkOnPrimaryContainer: Color,
+    darkSecondary: Color,
+): ThemeColorSpec {
+    val lightPalette = YafinPalette(
+        isDark = false,
+        ink = lightInk,
+        panel = lightPanel,
+        accent = lightAccent,
+        overlayAccent = darkAccent,
+        muted = lightMuted,
+        divider = lightDivider,
+        loginGlow = lightLoginGlow,
+        artworkGradient = lightArtworkGradient,
+        artworkIconTint = lightAccent.copy(alpha = 0.22f),
+    )
+    val darkInk = Color(0xFF101216)
+    val darkPanel = Color(0xFF1B1E24)
+    val darkMuted = Color(0xFF9CA4B1)
+    val darkDivider = Color(0xFF2B3038)
+    val darkPalette = YafinPalette(
+        isDark = true,
+        ink = darkInk,
+        panel = darkPanel,
+        accent = darkAccent,
+        overlayAccent = darkAccent,
+        muted = darkMuted,
+        divider = darkDivider,
+        loginGlow = darkLoginGlow,
+        artworkGradient = darkArtworkGradient,
+        artworkIconTint = Color.White.copy(alpha = 0.15f),
+    )
+    val lightColors = lightColorScheme(
+        primary = lightAccent,
+        onPrimary = Color.White,
+        primaryContainer = lightPrimaryContainer,
+        onPrimaryContainer = lightOnPrimaryContainer,
+        secondary = lightSecondary,
+        onSecondary = Color.White,
+        secondaryContainer = lightSecondaryContainer,
+        onSecondaryContainer = lightOnSecondaryContainer,
+        background = lightInk,
+        surface = lightInk,
+        surfaceVariant = lightPanel,
+        onBackground = lightOnSurface,
+        onSurface = lightOnSurface,
+        onSurfaceVariant = lightMuted,
+        outline = lightDivider,
+        error = Color(0xFFBA1A1A),
+    )
+    val darkColors = darkColorScheme(
+        primary = darkAccent,
+        onPrimary = darkInk,
+        primaryContainer = darkPrimaryContainer,
+        onPrimaryContainer = darkOnPrimaryContainer,
+        secondary = darkSecondary,
+        background = darkInk,
+        surface = darkInk,
+        surfaceVariant = darkPanel,
+        onBackground = Color(0xFFF4F5F7),
+        onSurface = Color(0xFFF4F5F7),
+        onSurfaceVariant = darkMuted,
+        outline = darkDivider,
+        error = Color(0xFFFFB4AB),
+    )
+    return ThemeColorSpec(lightPalette, darkPalette, lightColors, darkColors)
+}
 
-private val LocalPalette = staticCompositionLocalOf { LightPalette }
+enum class ThemeColor(
+    val id: String,
+    val label: String,
+    private val spec: ThemeColorSpec,
+) {
+    GREEN(
+        id = "green",
+        label = "森绿",
+        spec = buildThemeSpec(
+            lightInk = Color(0xFFF6F8F4),
+            lightPanel = Color(0xFFECF1E8),
+            lightAccent = Color(0xFF2E6B1E),
+            lightMuted = Color(0xFF5A6457),
+            lightDivider = Color(0xFFD5DDD0),
+            lightLoginGlow = Color(0xFFDDF2C9),
+            lightArtworkGradient = listOf(Color(0xFFDCE7D6), Color(0xFFECF1E8), Color(0xFFD8E2E8)),
+            lightPrimaryContainer = Color(0xFFD4F2B5),
+            lightOnPrimaryContainer = Color(0xFF143809),
+            lightSecondary = Color(0xFF4C6345),
+            lightSecondaryContainer = Color(0xFFD8E8D0),
+            lightOnSecondaryContainer = Color(0xFF172813),
+            lightOnSurface = Color(0xFF161A14),
+            darkAccent = Color(0xFFB6EE80),
+            darkLoginGlow = Color(0xFF253125),
+            darkArtworkGradient = listOf(Color(0xFF29332D), Color(0xFF1B1E24), Color(0xFF222935)),
+            darkPrimaryContainer = Color(0xFF2C3D24),
+            darkOnPrimaryContainer = Color(0xFFD6F7B4),
+            darkSecondary = Color(0xFFCAD1C3),
+        ),
+    ),
+    BLUE(
+        id = "blue",
+        label = "海蓝",
+        spec = buildThemeSpec(
+            lightInk = Color(0xFFF4F7FA),
+            lightPanel = Color(0xFFE8EFF6),
+            lightAccent = Color(0xFF1D5FA7),
+            lightMuted = Color(0xFF556170),
+            lightDivider = Color(0xFFD0DAE6),
+            lightLoginGlow = Color(0xFFCEE5FF),
+            lightArtworkGradient = listOf(Color(0xFFD6E3F0), Color(0xFFE8EFF6), Color(0xFFDCE4EE)),
+            lightPrimaryContainer = Color(0xFFD2E7FF),
+            lightOnPrimaryContainer = Color(0xFF082A4F),
+            lightSecondary = Color(0xFF485E78),
+            lightSecondaryContainer = Color(0xFFD6E3F2),
+            lightOnSecondaryContainer = Color(0xFF122336),
+            lightOnSurface = Color(0xFF13181F),
+            darkAccent = Color(0xFF8CC8FF),
+            darkLoginGlow = Color(0xFF1F2D3D),
+            darkArtworkGradient = listOf(Color(0xFF232E3B), Color(0xFF1B1E24), Color(0xFF212835)),
+            darkPrimaryContainer = Color(0xFF1E344D),
+            darkOnPrimaryContainer = Color(0xFFCBE6FF),
+            darkSecondary = Color(0xFFBAC8D8),
+        ),
+    ),
+    PURPLE(
+        id = "purple",
+        label = "暮紫",
+        spec = buildThemeSpec(
+            lightInk = Color(0xFFF7F5FA),
+            lightPanel = Color(0xFFEEEAF6),
+            lightAccent = Color(0xFF6B42B8),
+            lightMuted = Color(0xFF615970),
+            lightDivider = Color(0xFFDAD4E6),
+            lightLoginGlow = Color(0xFFE3D5FF),
+            lightArtworkGradient = listOf(Color(0xFFE2DCF0), Color(0xFFEEEAF6), Color(0xFFE4DFEE)),
+            lightPrimaryContainer = Color(0xFFE6DAFF),
+            lightOnPrimaryContainer = Color(0xFF281054),
+            lightSecondary = Color(0xFF5E5375),
+            lightSecondaryContainer = Color(0xFFE3DCF2),
+            lightOnSecondaryContainer = Color(0xFF211836),
+            lightOnSurface = Color(0xFF191521),
+            darkAccent = Color(0xFFCBB2FF),
+            darkLoginGlow = Color(0xFF2C243D),
+            darkArtworkGradient = listOf(Color(0xFF2D273B), Color(0xFF1B1E24), Color(0xFF262336)),
+            darkPrimaryContainer = Color(0xFF382A54),
+            darkOnPrimaryContainer = Color(0xFFE6DAFF),
+            darkSecondary = Color(0xFFC7BED8),
+        ),
+    ),
+    AMBER(
+        id = "amber",
+        label = "琥珀",
+        spec = buildThemeSpec(
+            lightInk = Color(0xFFFAF7F2),
+            lightPanel = Color(0xFFF4ECE2),
+            lightAccent = Color(0xFFA65208),
+            lightMuted = Color(0xFF6E6154),
+            lightDivider = Color(0xFFE5D9CA),
+            lightLoginGlow = Color(0xFFFFE3BF),
+            lightArtworkGradient = listOf(Color(0xFFEFE1D1), Color(0xFFF4ECE2), Color(0xFFECE3D8)),
+            lightPrimaryContainer = Color(0xFFFFE2C2),
+            lightOnPrimaryContainer = Color(0xFF451F00),
+            lightSecondary = Color(0xFF755A42),
+            lightSecondaryContainer = Color(0xFFF0DFCE),
+            lightOnSecondaryContainer = Color(0xFF2E1E10),
+            lightOnSurface = Color(0xFF1F1914),
+            darkAccent = Color(0xFFFFC178),
+            darkLoginGlow = Color(0xFF382B1E),
+            darkArtworkGradient = listOf(Color(0xFF362B22), Color(0xFF1B1E24), Color(0xFF2C2623)),
+            darkPrimaryContainer = Color(0xFF4A331C),
+            darkOnPrimaryContainer = Color(0xFFFFE0BD),
+            darkSecondary = Color(0xFFD8C7B6),
+        ),
+    ),
+    ROSE(
+        id = "rose",
+        label = "绯红",
+        spec = buildThemeSpec(
+            lightInk = Color(0xFFFAF5F7),
+            lightPanel = Color(0xFFF5E9ED),
+            lightAccent = Color(0xFFBA2D54),
+            lightMuted = Color(0xFF6E5860),
+            lightDivider = Color(0xFFE6D3D9),
+            lightLoginGlow = Color(0xFFFFD6E1),
+            lightArtworkGradient = listOf(Color(0xFFF0D8E0), Color(0xFFF5E9ED), Color(0xFFEEDEE4)),
+            lightPrimaryContainer = Color(0xFFFFD8E2),
+            lightOnPrimaryContainer = Color(0xFF4A081D),
+            lightSecondary = Color(0xFF784F5B),
+            lightSecondaryContainer = Color(0xFFF2DAE1),
+            lightOnSecondaryContainer = Color(0xFF30141D),
+            lightOnSurface = Color(0xFF201518),
+            darkAccent = Color(0xFFFF9EB5),
+            darkLoginGlow = Color(0xFF3B212A),
+            darkArtworkGradient = listOf(Color(0xFF38232B), Color(0xFF1B1E24), Color(0xFF2E222B)),
+            darkPrimaryContainer = Color(0xFF4F2433),
+            darkOnPrimaryContainer = Color(0xFFFFD8E2),
+            darkSecondary = Color(0xFFD9BCC4),
+        ),
+    ),
+    TEAL(
+        id = "teal",
+        label = "青碧",
+        spec = buildThemeSpec(
+            lightInk = Color(0xFFF3F8F8),
+            lightPanel = Color(0xFFE6F1F1),
+            lightAccent = Color(0xFF0E7478),
+            lightMuted = Color(0xFF526667),
+            lightDivider = Color(0xFFCEE0E0),
+            lightLoginGlow = Color(0xFFC7F2F0),
+            lightArtworkGradient = listOf(Color(0xFFD3E7E7), Color(0xFFE6F1F1), Color(0xFFD8E6EA)),
+            lightPrimaryContainer = Color(0xFFC7F2F0),
+            lightOnPrimaryContainer = Color(0xFF033133),
+            lightSecondary = Color(0xFF436667),
+            lightSecondaryContainer = Color(0xFFD2E8E8),
+            lightOnSecondaryContainer = Color(0xFF10292A),
+            lightOnSurface = Color(0xFF131C1C),
+            darkAccent = Color(0xFF7BE3E0),
+            darkLoginGlow = Color(0xFF1B3233),
+            darkArtworkGradient = listOf(Color(0xFF213335), Color(0xFF1B1E24), Color(0xFF202B33)),
+            darkPrimaryContainer = Color(0xFF1C4042),
+            darkOnPrimaryContainer = Color(0xFFC4F5F3),
+            darkSecondary = Color(0xFFB7D1D1),
+        ),
+    );
+
+    val lightAccent: Color get() = spec.lightPalette.accent
+    val darkAccent: Color get() = spec.darkPalette.accent
+
+    fun swatch(isDark: Boolean): Color = if (isDark) darkAccent else lightAccent
+    fun palette(isDark: Boolean): YafinPalette = if (isDark) spec.darkPalette else spec.lightPalette
+    fun colorScheme(isDark: Boolean): ColorScheme = if (isDark) spec.darkColors else spec.lightColors
+
+    companion object {
+        fun fromId(id: String?): ThemeColor = entries.firstOrNull { it.id == id } ?: GREEN
+    }
+}
+
+private val LocalPalette = staticCompositionLocalOf { ThemeColor.GREEN.palette(isDark = false) }
+
+val IsDarkTheme: Boolean
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.isDark
 
 val Ink: Color
     @Composable @ReadOnlyComposable get() = LocalPalette.current.ink
@@ -72,6 +313,9 @@ val Panel: Color
 
 val Accent: Color
     @Composable @ReadOnlyComposable get() = LocalPalette.current.accent
+
+val OverlayAccent: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.overlayAccent
 
 val Muted: Color
     @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
@@ -88,44 +332,10 @@ val ArtworkGradient: List<Color>
 val ArtworkIconTint: Color
     @Composable @ReadOnlyComposable get() = LocalPalette.current.artworkIconTint
 
-private val LightColors = lightColorScheme(
-    primary = LightPalette.accent,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD4F2B5),
-    onPrimaryContainer = Color(0xFF143809),
-    secondary = Color(0xFF4C6345),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD8E8D0),
-    onSecondaryContainer = Color(0xFF172813),
-    background = LightPalette.ink,
-    surface = LightPalette.ink,
-    surfaceVariant = LightPalette.panel,
-    onBackground = Color(0xFF161A14),
-    onSurface = Color(0xFF161A14),
-    onSurfaceVariant = LightPalette.muted,
-    outline = LightPalette.divider,
-    error = Color(0xFFBA1A1A),
-)
-
-private val DarkColors = darkColorScheme(
-    primary = DarkPalette.accent,
-    onPrimary = DarkPalette.ink,
-    primaryContainer = Color(0xFF2C3D24),
-    onPrimaryContainer = Color(0xFFD6F7B4),
-    secondary = Color(0xFFCAD1C3),
-    background = DarkPalette.ink,
-    surface = DarkPalette.ink,
-    surfaceVariant = DarkPalette.panel,
-    onBackground = Color(0xFFF4F5F7),
-    onSurface = Color(0xFFF4F5F7),
-    onSurfaceVariant = DarkPalette.muted,
-    outline = DarkPalette.divider,
-    error = Color(0xFFFFB4AB),
-)
-
 @Composable
 fun YafinTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
+    themeColor: ThemeColor = ThemeColor.GREEN,
     updateSystemBars: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -134,8 +344,8 @@ fun YafinTheme(
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val palette = if (isDark) DarkPalette else LightPalette
-    val colorScheme = if (isDark) DarkColors else LightColors
+    val palette = themeColor.palette(isDark)
+    val colorScheme = themeColor.colorScheme(isDark)
     val view = LocalView.current
     if (updateSystemBars && !view.isInEditMode) {
         SideEffect {

@@ -5,12 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import dev.yafin.AppGraph
 import dev.yafin.data.ApiException
+import dev.yafin.data.HeroPosterMode
 import dev.yafin.data.LibraryItem
 import dev.yafin.data.defaultSortAscending
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -18,6 +20,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 data class LoginState(val loading: Boolean = false, val error: String? = null)
@@ -25,6 +30,7 @@ data class HomeState(
     val loading: Boolean = true,
     val error: String? = null,
     val libraries: List<LibraryItem> = emptyList(),
+    val featured: List<LibraryItem> = emptyList(),
     val resume: List<LibraryItem> = emptyList(),
     val movies: List<LibraryItem> = emptyList(),
     val series: List<LibraryItem> = emptyList(),
@@ -60,6 +66,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     private val noticeMutable = MutableStateFlow<String?>(null)
     val notice = noticeMutable.asStateFlow()
     private var homeJob: Job? = null
+    private var featuredJob: Job? = null
     private var browseJob: Job? = null
     private var detailJob: Job? = null
     private var seasonJob: Job? = null
@@ -68,12 +75,17 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     init {
         viewModelScope.launch {
             session.collect { value ->
-                homeJob?.cancel(); browseJob?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel()
+                homeJob?.cancel(); featuredJob?.cancel(); browseJob?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel()
                 homeMutable.value = HomeState()
                 browseMutable.value = BrowseState()
                 detailMutable.value = DetailState()
                 searchMutable.value = SearchState()
                 if (value != null) refreshHome()
+            }
+        }
+        viewModelScope.launch {
+            preferences.map { it.heroPosterMode }.distinctUntilChanged().drop(1).collect {
+                if (session.value != null) refreshFeatured()
             }
         }
     }
@@ -94,22 +106,52 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     fun refreshHome() {
         if (session.value == null) return
         homeJob?.cancel()
+        featuredJob?.cancel()
         homeJob = viewModelScope.launch {
             val api = graph.api()
+            val heroMode = HeroPosterMode.fromId(preferences.value.heroPosterMode)
             homeMutable.value = homeMutable.value.copy(loading = true, error = null)
             try {
                 homeMutable.value = coroutineScope {
                     val libraries = async { api.libraries() }
+                    val featured = async {
+                        try { api.featuredItems(random = heroMode == HeroPosterMode.RANDOM) }
+                        catch (error: Exception) { if (error is CancellationException) throw error; emptyList() }
+                    }
                     val resume = async { api.resumeItems() }
                     val movies = async { api.latest("Movie") }
                     val series = async { api.latest("Series") }
                     val nextUp = async { api.nextUp() }
-                    HomeState(false, null, libraries.await(), resume.await(), movies.await(), series.await(), nextUp.await())
+                    val librariesList = libraries.await()
+                    val resumeList = resume.await()
+                    val moviesList = movies.await()
+                    val seriesList = series.await()
+                    val nextUpList = nextUp.await()
+                    val posters = selectHeroPosters(featured.await(), moviesList, seriesList, resumeList, heroMode)
+                    HomeState(false, null, librariesList, posters, resumeList, moviesList, seriesList, nextUpList)
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 homeMutable.value = homeMutable.value.copy(loading = false, error = userMessage(error))
             }
+        }
+    }
+
+    private fun refreshFeatured() {
+        if (session.value == null) return
+        featuredJob?.cancel()
+        featuredJob = viewModelScope.launch {
+            val api = graph.api()
+            val heroMode = HeroPosterMode.fromId(preferences.value.heroPosterMode)
+            val remote = try {
+                api.featuredItems(random = heroMode == HeroPosterMode.RANDOM)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                emptyList()
+            }
+            val current = homeMutable.value
+            val posters = selectHeroPosters(remote, current.movies, current.series, current.resume, heroMode)
+            homeMutable.value = current.copy(featured = posters)
         }
     }
 
@@ -244,6 +286,34 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(graph) as T
         }
     }
+}
+
+fun selectHeroPosters(
+    featured: List<LibraryItem>,
+    movies: List<LibraryItem>,
+    series: List<LibraryItem>,
+    resume: List<LibraryItem>,
+    mode: HeroPosterMode,
+    count: Int = HeroPosterMode.COUNT,
+    random: Random = Random.Default,
+): List<LibraryItem> {
+    val primary = featured.distinctBy { it.id }
+    if (primary.size >= count) return primary.take(count)
+    val fallbackPool = when (mode) {
+        HeroPosterMode.LATEST -> interleave(movies, series) + resume
+        HeroPosterMode.RANDOM -> (movies + series + resume).distinctBy { it.id }.shuffled(random)
+    }
+    return (primary + fallbackPool).distinctBy { it.id }.take(count)
+}
+
+private fun interleave(first: List<LibraryItem>, second: List<LibraryItem>): List<LibraryItem> {
+    val result = ArrayList<LibraryItem>(first.size + second.size)
+    val max = maxOf(first.size, second.size)
+    for (index in 0 until max) {
+        if (index < first.size) result += first[index]
+        if (index < second.size) result += second[index]
+    }
+    return result
 }
 
 fun userMessage(error: Throwable): String = when (error) {

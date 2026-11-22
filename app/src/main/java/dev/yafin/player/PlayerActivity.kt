@@ -41,6 +41,7 @@ import dev.yafin.data.ApiException
 import dev.yafin.data.JellyfinApi
 import dev.yafin.data.LibraryItem
 import dev.yafin.data.MediaSource
+import dev.yafin.ui.ThemeColor
 import dev.yafin.ui.ThemeMode
 import dev.yafin.ui.YafinTheme
 import dev.yafin.ui.userMessage
@@ -94,6 +95,7 @@ class PlayerActivity : ComponentActivity() {
             val preferences by graph.preferences.state.collectAsStateWithLifecycle()
             YafinTheme(
                 themeMode = ThemeMode.fromId(preferences.themeMode),
+                themeColor = ThemeColor.fromId(preferences.themeColor),
                 updateSystemBars = false,
             ) {
                 PlayerScreen(player, state, plan,
@@ -169,7 +171,7 @@ class PlayerActivity : ComponentActivity() {
             .readTimeout(30, TimeUnit.SECONDS)
             .addNetworkInterceptor(PlaybackHeadersInterceptor(session?.serverUrl?.toHttpUrl(), session?.authorization(), resolved.url, resolved.headers))
             .build()
-        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("Yafin/0.1.4")
+        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("Yafin/0.1.5")
         val mimeType = StreamTypeDetector.detect(resolved.url, resolved.source.container, streamClient)
         displayCapabilities = DisplayColorCapabilities.detect(this)
         state = state.copy(
