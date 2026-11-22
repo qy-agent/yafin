@@ -4,13 +4,14 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application
-        android:name=".XStreamApplication"
+        android:name=".YafinApplication"
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
-        android:label="XStream"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="Yafin"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
-        android:theme="@style/Theme.XStream">
+        android:theme="@style/Theme.Yafin">
         <activity
             android:name=".player.PlayerActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|colorMode|screenLayout"

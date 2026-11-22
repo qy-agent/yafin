@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "XStream"
+rootProject.name = "Yafin"
 include(":app")

@@ -1,6 +1,6 @@
-# XStream
+# Yafin
 
-原生 Android Jellyfin 播放器。参考 Yamby 的海报媒体库和观看体验，采用独立的深色界面，媒体库只对接 Jellyfin。
+原生 Android Jellyfin 播放器。参考 Yamby 的海报媒体库和观看体验，采用清新明亮与深色双主题界面，媒体库只对接 Jellyfin。
 
 支持 Android 8.0 及以上的手机和平板，使用 Kotlin、Jetpack Compose 和 AndroidX Media3。
 
@@ -30,7 +30,7 @@ Release 与此前的 Debug 使用不同签名。如果已安装此前的 Debug�
 
 ## STRM
 
-**媒体库中的 STRM：** 先让 Jellyfin 扫描 `.strm` 文件并识别为电影或剧集。在 XStream 中打开影片直接播放；如果服务器返回远程媒体地址和 `RequiredHttpHeaders`，播放器会使用它们。
+**媒体库中的 STRM：** 先让 Jellyfin 扫描 `.strm` 文件并识别为电影或剧集。在 Yafin 中打开影片直接播放；如果服务器返回远程媒体地址和 `RequiredHttpHeaders`，播放器会使用它们。
 
 **本地 STRM：** 登录页或“设置 → 打开 STRM 文件”选择文件。文件使用 UTF-8，第一条非空、非注释行填写 HTTP/HTTPS 视频地址。支持 MP4、MKV 等可解码的视频，也支持 HLS、DASH；支持 302 跳转，例如 AList 直链。
 

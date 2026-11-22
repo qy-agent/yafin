@@ -1,0 +1,420 @@
+package dev.yafin.player
+
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import android.view.SurfaceView
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.ui.PlayerView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.yafin.YafinApplication
+import dev.yafin.data.ApiException
+import dev.yafin.data.JellyfinApi
+import dev.yafin.data.LibraryItem
+import dev.yafin.data.MediaSource
+import dev.yafin.ui.ThemeMode
+import dev.yafin.ui.YafinTheme
+import dev.yafin.ui.userMessage
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+@androidx.annotation.OptIn(UnstableApi::class)
+class PlayerActivity : ComponentActivity() {
+    private val graph get() = (application as YafinApplication).graph
+    private var api: JellyfinApi? = null
+    private var itemId = ""
+    private var strmContent: String? = null
+    private var item: LibraryItem? = null
+    private var plan: PlaybackPlan? = null
+    private var mediaSession: MediaSession? = null
+    private var reporter: PlaybackReporter? = null
+    private var preparation: Job? = null
+    private var ticker: Job? = null
+    private var autoFallbackTried = false
+    private var audioIndex: Int? = null
+    private var subtitleIndex: Int? = null
+    @Volatile private var displayCapabilities = DisplayColorCapabilities()
+    private var colorState = VideoColorState()
+    private var playerView: PlayerView? = null
+    private var player by mutableStateOf<ExoPlayer?>(null)
+    private var state by mutableStateOf(PlayerUiState())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        itemId = intent.getStringExtra("item_id").orEmpty()
+        strmContent = intent.getStringExtra("strm")
+        displayCapabilities = DisplayColorCapabilities.detect(this)
+        state = state.copy(
+            title = intent.getStringExtra("title") ?: "视频播放",
+            hdrMode = HdrMode.fromId(graph.preferences.state.value.hdrMode),
+            displaySummary = displayCapabilities.summaryLabel(),
+        )
+        if (strmContent == null) graph.session.value?.let { api = graph.api(it) }
+        setContent {
+            val preferences by graph.preferences.state.collectAsStateWithLifecycle()
+            YafinTheme(
+                themeMode = ThemeMode.fromId(preferences.themeMode),
+                updateSystemBars = false,
+            ) {
+                PlayerScreen(player, state, plan,
+                    onBack = { finish() }, onSeek = ::seek,
+                    onRetry = { load(forceTranscode = plan?.method == PlayMethod.TRANSCODE || graph.preferences.state.value.forceTranscode, position = state.position) },
+                    onTranscode = { autoFallbackTried = true; load(forceTranscode = true, position = state.position) },
+                    onPip = ::enterPip,
+                    onSpeed = { speed -> player?.setPlaybackSpeed(speed); graph.preferences.update { it.copy(speed = speed) }; state = state.copy(speed = speed) },
+                    onHdrMode = { mode ->
+                        if (HdrMode.fromId(graph.preferences.state.value.hdrMode) != mode) {
+                            graph.preferences.update { it.copy(hdrMode = mode.id) }
+                            state = state.copy(hdrMode = mode)
+                            val target = player?.currentPosition?.coerceAtLeast(0) ?: state.position
+                            load(forceTranscode = plan?.method == PlayMethod.TRANSCODE || graph.preferences.state.value.forceTranscode, position = target)
+                        }
+                    },
+                    onPlayerView = { view ->
+                        playerView = view
+                        applySurfaceHdrHeadroom(colorState)
+                    },
+                    onServerTrack = { type, index ->
+                        if (type == C.TRACK_TYPE_AUDIO) audioIndex = index else subtitleIndex = index
+                        load(forceTranscode = true, position = state.position)
+                    },
+                )
+            }
+        }
+        load(position = savedInstanceState?.getLong("position"))
+    }
+
+    private fun load(forceTranscode: Boolean = graph.preferences.state.value.forceTranscode, position: Long? = null) {
+        preparation?.cancel()
+        disposePlayer()
+        val preferences = graph.preferences.state.value
+        state = state.copy(loading = true, buffering = false, playing = false, error = null,
+            message = if (forceTranscode && strmContent == null) "正在准备服务器转码" else "正在解析播放地址", speed = preferences.speed,
+            canTranscode = api != null && !forceTranscode)
+        preparation = lifecycleScope.launch {
+            try {
+                val local = strmContent
+                val activeApi = api
+                val target: Long
+                val resolved: PlaybackPlan
+                if (local != null) {
+                    val source = StrmParser.parse(local)
+                    resolved = PlaybackPlan(source.url, source.headers, PlayMethod.DIRECT,
+                        MediaSource(id = "local", path = source.url.toString(), supportsDirectPlay = true), "", isStrm = true)
+                    target = position ?: 0L
+                } else {
+                    if (activeApi == null) throw ApiException("请先连接 Jellyfin 再播放媒体库影片")
+                    if (itemId.isBlank()) throw ApiException("没有收到影片信息，请返回媒体库重新打开")
+                    val details = activeApi.item(itemId)
+                    item = details
+                    target = position ?: if (intent.getBooleanExtra("resume", true)) details.resumeMs else 0L
+                    state = state.copy(title = if (details.isEpisode) "${details.seriesName ?: details.name} · ${details.episodeLabel}" else details.name, duration = details.durationMs)
+                    val requestedSubtitle = subtitleIndex ?: if (preferences.subtitleLanguage == "off") -1 else null
+                    val info = activeApi.playbackInfo(itemId, forceTranscode, preferences.maxBitrate, audioIndex, requestedSubtitle, plan?.source?.id)
+                    resolved = PlaybackResolver.resolve(activeApi, itemId, info, forceTranscode, plan?.source?.id)
+                }
+                ensureActive()
+                plan = resolved
+                startPlayer(resolved, target, forceTranscode)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                state = state.copy(loading = false, buffering = false, error = userMessage(error))
+            }
+        }
+    }
+
+    private suspend fun startPlayer(resolved: PlaybackPlan, position: Long, forcedTranscode: Boolean) {
+        val session = api?.session
+        val streamClient = graph.client.newBuilder()
+            .readTimeout(30, TimeUnit.SECONDS)
+            .addNetworkInterceptor(PlaybackHeadersInterceptor(session?.serverUrl?.toHttpUrl(), session?.authorization(), resolved.url, resolved.headers))
+            .build()
+        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("Yafin/0.1.4")
+        val mimeType = StreamTypeDetector.detect(resolved.url, resolved.source.container, streamClient)
+        displayCapabilities = DisplayColorCapabilities.detect(this)
+        state = state.copy(
+            hdrMode = HdrMode.fromId(graph.preferences.state.value.hdrMode),
+            displaySummary = displayCapabilities.summaryLabel(),
+        )
+        applyWindowColorState(VideoColorState())
+        var activeExo: ExoPlayer? = null
+        val renderers = HdrRenderersFactory(
+            context = this,
+            displayCapabilitiesProvider = { displayCapabilities },
+            hdrModeProvider = { HdrMode.fromId(graph.preferences.state.value.hdrMode) },
+            onColorStateChanged = { next ->
+                if (this@PlayerActivity.player === activeExo && !isDestroyed) applyWindowColorState(next)
+            },
+        ).setEnableDecoderFallback(true)
+        val exo = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+            .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true).build()
+        activeExo = exo
+        player = exo
+        mediaSession = MediaSession.Builder(this, exo).build()
+        val preferences = graph.preferences.state.value
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().apply {
+            when (preferences.subtitleLanguage) {
+                "zh" -> setPreferredTextLanguages("zh", "zho", "chi")
+                "en" -> setPreferredTextLanguages("en", "eng")
+                "off" -> setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            }
+            val chosenSubtitle = resolved.source.streams.firstOrNull { it.index == subtitleIndex && it.type == "Subtitle" }
+            if (subtitleIndex == -1 || chosenSubtitle != null && !chosenSubtitle.isText && chosenSubtitle.codec?.lowercase() !in setOf("srt", "subrip", "vtt", "webvtt", "ass", "ssa")) {
+                setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            }
+        }.build()
+        exo.setPlaybackSpeed(preferences.speed)
+        val media = MediaItem.Builder().setUri(resolved.url.toString()).setMediaId(itemId.ifBlank { "strm" })
+        mimeType?.let(media::setMimeType)
+        media.setSubtitleConfigurations(resolved.subtitles.map { subtitle ->
+            val stream = subtitle.stream
+            MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(subtitle.url.toString()))
+                .setId("jellyfin-subtitle-${stream.index}")
+                .setMimeType(subtitle.mimeType)
+                .setLanguage(when (stream.language) { "chi", "zho" -> "zh"; "eng" -> "en"; else -> stream.language })
+                .setLabel(stream.displayTitle ?: stream.title ?: stream.language ?: "字幕 ${stream.index}")
+                .setSelectionFlags((if (stream.isDefault) C.SELECTION_FLAG_DEFAULT else 0) or (if (stream.isForced) C.SELECTION_FLAG_FORCED else 0)).build()
+        })
+        if (api != null) {
+            val reportingApi = JellyfinApi(requireNotNull(api).session, graph.client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build())
+            reporter = PlaybackReporter(reportingApi, itemId, resolved) { success ->
+                if (!isDestroyed && plan?.playSessionId == resolved.playSessionId) state = state.copy(syncWarning = !success)
+            }
+        }
+        var selectedTextApplied = false
+        exo.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (this@PlayerActivity.player !== exo) return
+                updateState(exo)
+                if (exo.playbackState == Player.STATE_READY) reporter?.start(exo.currentPosition, !exo.playWhenReady, exo.isCurrentMediaItemSeekable)
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (this@PlayerActivity.player !== exo) return
+                setKeepScreenOn(exo.playWhenReady && exo.playbackState in setOf(Player.STATE_READY, Player.STATE_BUFFERING))
+                updatePipParams()
+                reporter?.progress(exo.currentPosition, !exo.isPlaying, exo.isCurrentMediaItemSeekable)
+            }
+            override fun onTracksChanged(tracks: Tracks) {
+                if (this@PlayerActivity.player !== exo) return
+                if (!selectedTextApplied && subtitleIndex != null && requireNotNull(subtitleIndex) >= 0) {
+                    tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.forEach { group ->
+                        (0 until group.length).firstOrNull { group.getTrackFormat(it).id == "jellyfin-subtitle-$subtitleIndex" && group.isTrackSupported(it) }?.let { index ->
+                            selectedTextApplied = true
+                            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, index)).build()
+                        }
+                    }
+                }
+                state = state.copy(revision = state.revision + 1)
+            }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                reporter?.progress(exo.currentPosition, !exo.isPlaying, exo.isCurrentMediaItemSeekable)
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                if (this@PlayerActivity.player !== exo) return
+                if (api != null && !forcedTranscode && !autoFallbackTried) {
+                    autoFallbackTried = true
+                    val target = exo.currentPosition.coerceAtLeast(state.position)
+                    lifecycleScope.launch { load(forceTranscode = true, position = target) }
+                } else {
+                    setKeepScreenOn(false)
+                    state = state.copy(loading = false, buffering = false, playing = false, error = playbackError(error))
+                }
+            }
+        })
+        state = state.copy(loading = false, buffering = true, position = position, method = (if (resolved.isStrm) "STRM · " else "") + resolved.method.label,
+            canTranscode = api != null && !forcedTranscode, pipSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE), error = null)
+        exo.setMediaItem(media.build(), position.coerceAtLeast(0))
+        exo.prepare()
+        exo.playWhenReady = true
+        setKeepScreenOn(true)
+        ticker = lifecycleScope.launch {
+            var ticks = 0
+            while (true) {
+                delay(500)
+                if (player !== exo) break
+                updateState(exo)
+                if (++ticks % 20 == 0) reporter?.progress(exo.currentPosition, !exo.isPlaying, exo.isCurrentMediaItemSeekable)
+            }
+        }
+    }
+
+    private fun updateState(exo: ExoPlayer) {
+        state = state.copy(playing = exo.isPlaying, buffering = exo.playbackState == Player.STATE_BUFFERING,
+            position = exo.currentPosition.coerceAtLeast(0), duration = exo.duration.takeIf { it > 0 } ?: item?.durationMs ?: 0,
+            seekable = exo.isCurrentMediaItemSeekable, ended = exo.playbackState == Player.STATE_ENDED)
+    }
+
+    private fun seek(position: Long) {
+        val exo = player ?: return
+        if (!exo.isCurrentMediaItemSeekable) return
+        val target = if (state.duration > 0) position.coerceIn(0, state.duration) else position.coerceAtLeast(0)
+        exo.seekTo(target)
+        state = state.copy(position = target)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        displayCapabilities = DisplayColorCapabilities.detect(this)
+        val mode = HdrMode.fromId(graph.preferences.state.value.hdrMode)
+        state = state.copy(displaySummary = displayCapabilities.summaryLabel())
+        val updated = HdrPlaybackPolicy.resolveState(
+            source = colorState.source,
+            output = colorState.output,
+            toneMappingRequested = colorState.toneMappingRequested,
+            toneMappingFallback = colorState.toneMappingFallback,
+            display = displayCapabilities,
+            mode = mode,
+        )
+        applyWindowColorState(updated)
+    }
+
+    private fun applyWindowColorState(next: VideoColorState) {
+        colorState = next
+        if (window.colorMode != next.windowColorMode) {
+            window.colorMode = next.windowColorMode
+        }
+        applySurfaceHdrHeadroom(next)
+        state = state.copy(colorBadge = next.badge, colorDetail = next.detail)
+    }
+
+    private fun applySurfaceHdrHeadroom(target: VideoColorState) {
+        if (Build.VERSION.SDK_INT >= 35) {
+            val mode = HdrMode.fromId(graph.preferences.state.value.hdrMode)
+            window.desiredHdrHeadroom = 0f
+            (playerView?.videoSurfaceView as? SurfaceView)?.setDesiredHdrHeadroom(
+                HdrPlaybackPolicy.desiredSurfaceHdrHeadroom(target, mode),
+            )
+        }
+    }
+
+    private fun resetWindowColorMode() {
+        colorState = VideoColorState()
+        if (window.colorMode != ActivityInfo.COLOR_MODE_DEFAULT) {
+            window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
+        }
+        if (Build.VERSION.SDK_INT >= 35) {
+            window.desiredHdrHeadroom = 0f
+            (playerView?.videoSurfaceView as? SurfaceView)?.setDesiredHdrHeadroom(0f)
+        }
+        state = state.copy(colorBadge = null, colorDetail = colorState.detail)
+    }
+
+    private fun setKeepScreenOn(enabled: Boolean) {
+        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun updatePipParams() {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        val bounds = android.graphics.Rect().also { window.decorView.getGlobalVisibleRect(it) }
+        setPictureInPictureParams(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).setSourceRectHint(bounds).apply {
+            if (Build.VERSION.SDK_INT >= 31) {
+                setAutoEnterEnabled(graph.preferences.state.value.autoPip && player?.isPlaying == true)
+                setSeamlessResizeEnabled(true)
+            }
+        }.build())
+    }
+
+    private fun enterPip() {
+        if (player == null || !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        val bounds = android.graphics.Rect().also { window.decorView.getGlobalVisibleRect(it) }
+        enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).setSourceRectHint(bounds).build())
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && graph.preferences.state.value.autoPip && player?.isPlaying == true) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        state = state.copy(inPip = isInPictureInPictureMode)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isInPictureInPictureMode) player?.pause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong("position", player?.currentPosition ?: state.position)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun disposePlayer() {
+        ticker?.cancel()
+        val old = player
+        player = null
+        reporter?.stop(old?.currentPosition ?: state.position, old?.isCurrentMediaItemSeekable ?: false)
+        reporter = null
+        mediaSession?.release(); mediaSession = null
+        old?.release()
+        setKeepScreenOn(false)
+        resetWindowColorMode()
+    }
+
+    override fun onDestroy() {
+        preparation?.cancel()
+        disposePlayer()
+        super.onDestroy()
+    }
+
+    companion object {
+        fun play(context: Context, item: LibraryItem, resume: Boolean = true) {
+            context.startActivity(Intent(context, PlayerActivity::class.java).putExtra("item_id", item.id).putExtra("title", item.displayName).putExtra("resume", resume))
+        }
+        fun playStrm(context: Context, title: String, content: String) {
+            context.startActivity(Intent(context, PlayerActivity::class.java).putExtra("title", title).putExtra("strm", content))
+        }
+        private fun playbackError(error: PlaybackException): String = when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "视频地址拒绝了请求，直链可能已过期或需要正确的请求头"
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "无法连接视频地址，请检查网络或 STRM 链接后重试"
+            PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "设备无法解码这个视频格式，可尝试由 Jellyfin 转码播放"
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> "无法识别视频内容，请确认 STRM 指向视频文件或 HLS 播放地址"
+            else -> "播放失败，请重试或检查 Jellyfin 的播放与转码设置"
+        }
+    }
+}

@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle inner fin glow bridging the Y cleft -->
+    <path
+        android:fillColor="#C5EA9E"
+        android:pathData="M37,35C37,31.5 40.8,29.3 43.8,31.1L74.5,49.5C77.5,51.3 77.5,56.7 74.5,58.5L43.8,76.9C40.8,78.7 37,76.5 37,73Z" />
+    <!-- Upper Y wing sweeping into the rounded Play apex -->
+    <path
+        android:fillColor="#45A721"
+        android:pathData="M31,29.5C31,25.1 35.8,22.4 39.6,24.7L78.6,48.1C82.6,50.5 82.6,56.3 78.6,58.7L64.8,67.0C62.2,68.6 58.8,67.9 57.1,65.4L50.8,56.2C49.5,54.3 47.8,52.7 45.8,51.5L34.2,44.5C32.2,43.3 31,41.1 31,38.7Z" />
+    <!-- Lower Y wing completing the Play silhouette -->
+    <path
+        android:fillColor="#1F6813"
+        android:pathData="M31,69.3C31,66.9 32.2,64.7 34.2,63.5L44.6,57.3C47.5,55.6 51.2,56.4 53.1,59.2L59.3,68.3C61.1,70.9 60.3,74.5 57.6,76.1L39.6,83.3C35.8,85.6 31,82.9 31,78.5Z" />
+</vector>
