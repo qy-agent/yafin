@@ -3,11 +3,13 @@ package dev.xstrm.player
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -26,10 +28,10 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
+import androidx.media3.ui.PlayerView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -63,6 +65,9 @@ class PlayerActivity : ComponentActivity() {
     private var autoFallbackTried = false
     private var audioIndex: Int? = null
     private var subtitleIndex: Int? = null
+    @Volatile private var displayCapabilities = DisplayColorCapabilities()
+    private var colorState = VideoColorState()
+    private var playerView: PlayerView? = null
     private var player by mutableStateOf<ExoPlayer?>(null)
     private var state by mutableStateOf(PlayerUiState())
 
@@ -76,7 +81,12 @@ class PlayerActivity : ComponentActivity() {
         }
         itemId = intent.getStringExtra("item_id").orEmpty()
         strmContent = intent.getStringExtra("strm")
-        state = state.copy(title = intent.getStringExtra("title") ?: "视频播放")
+        displayCapabilities = DisplayColorCapabilities.detect(this)
+        state = state.copy(
+            title = intent.getStringExtra("title") ?: "视频播放",
+            hdrMode = HdrMode.fromId(graph.preferences.state.value.hdrMode),
+            displaySummary = displayCapabilities.summaryLabel(),
+        )
         if (strmContent == null) graph.session.value?.let { api = graph.api(it) }
         setContent {
             XStreamTheme {
@@ -86,6 +96,18 @@ class PlayerActivity : ComponentActivity() {
                     onTranscode = { autoFallbackTried = true; load(forceTranscode = true, position = state.position) },
                     onPip = ::enterPip,
                     onSpeed = { speed -> player?.setPlaybackSpeed(speed); graph.preferences.update { it.copy(speed = speed) }; state = state.copy(speed = speed) },
+                    onHdrMode = { mode ->
+                        if (HdrMode.fromId(graph.preferences.state.value.hdrMode) != mode) {
+                            graph.preferences.update { it.copy(hdrMode = mode.id) }
+                            state = state.copy(hdrMode = mode)
+                            val target = player?.currentPosition?.coerceAtLeast(0) ?: state.position
+                            load(forceTranscode = plan?.method == PlayMethod.TRANSCODE || graph.preferences.state.value.forceTranscode, position = target)
+                        }
+                    },
+                    onPlayerView = { view ->
+                        playerView = view
+                        applySurfaceHdrHeadroom(colorState)
+                    },
                     onServerTrack = { type, index ->
                         if (type == C.TRACK_TYPE_AUDIO) audioIndex = index else subtitleIndex = index
                         load(forceTranscode = true, position = state.position)
@@ -141,13 +163,29 @@ class PlayerActivity : ComponentActivity() {
             .readTimeout(30, TimeUnit.SECONDS)
             .addNetworkInterceptor(PlaybackHeadersInterceptor(session?.serverUrl?.toHttpUrl(), session?.authorization(), resolved.url, resolved.headers))
             .build()
-        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("XStream/0.1.0")
+        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("XStream/0.1.1")
         val mimeType = StreamTypeDetector.detect(resolved.url, resolved.source.container, streamClient)
-        val exo = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+        displayCapabilities = DisplayColorCapabilities.detect(this)
+        state = state.copy(
+            hdrMode = HdrMode.fromId(graph.preferences.state.value.hdrMode),
+            displaySummary = displayCapabilities.summaryLabel(),
+        )
+        applyWindowColorState(VideoColorState())
+        var activeExo: ExoPlayer? = null
+        val renderers = HdrRenderersFactory(
+            context = this,
+            displayCapabilitiesProvider = { displayCapabilities },
+            hdrModeProvider = { HdrMode.fromId(graph.preferences.state.value.hdrMode) },
+            onColorStateChanged = { next ->
+                if (this@PlayerActivity.player === activeExo && !isDestroyed) applyWindowColorState(next)
+            },
+        ).setEnableDecoderFallback(true)
+        val exo = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).build()
+        activeExo = exo
         player = exo
         mediaSession = MediaSession.Builder(this, exo).build()
         val preferences = graph.preferences.state.value
@@ -252,6 +290,53 @@ class PlayerActivity : ComponentActivity() {
         state = state.copy(position = target)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        displayCapabilities = DisplayColorCapabilities.detect(this)
+        val mode = HdrMode.fromId(graph.preferences.state.value.hdrMode)
+        state = state.copy(displaySummary = displayCapabilities.summaryLabel())
+        val updated = HdrPlaybackPolicy.resolveState(
+            source = colorState.source,
+            output = colorState.output,
+            toneMappingRequested = colorState.toneMappingRequested,
+            toneMappingFallback = colorState.toneMappingFallback,
+            display = displayCapabilities,
+            mode = mode,
+        )
+        applyWindowColorState(updated)
+    }
+
+    private fun applyWindowColorState(next: VideoColorState) {
+        colorState = next
+        if (window.colorMode != next.windowColorMode) {
+            window.colorMode = next.windowColorMode
+        }
+        applySurfaceHdrHeadroom(next)
+        state = state.copy(colorBadge = next.badge, colorDetail = next.detail)
+    }
+
+    private fun applySurfaceHdrHeadroom(target: VideoColorState) {
+        if (Build.VERSION.SDK_INT >= 35) {
+            val mode = HdrMode.fromId(graph.preferences.state.value.hdrMode)
+            window.desiredHdrHeadroom = 0f
+            (playerView?.videoSurfaceView as? SurfaceView)?.setDesiredHdrHeadroom(
+                HdrPlaybackPolicy.desiredSurfaceHdrHeadroom(target, mode),
+            )
+        }
+    }
+
+    private fun resetWindowColorMode() {
+        colorState = VideoColorState()
+        if (window.colorMode != ActivityInfo.COLOR_MODE_DEFAULT) {
+            window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
+        }
+        if (Build.VERSION.SDK_INT >= 35) {
+            window.desiredHdrHeadroom = 0f
+            (playerView?.videoSurfaceView as? SurfaceView)?.setDesiredHdrHeadroom(0f)
+        }
+        state = state.copy(colorBadge = null, colorDetail = colorState.detail)
+    }
+
     private fun setKeepScreenOn(enabled: Boolean) {
         if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -302,6 +387,7 @@ class PlayerActivity : ComponentActivity() {
         mediaSession?.release(); mediaSession = null
         old?.release()
         setKeepScreenOn(false)
+        resetWindowColorMode()
     }
 
     override fun onDestroy() {

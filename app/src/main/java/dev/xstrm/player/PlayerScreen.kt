@@ -1,5 +1,6 @@
 package dev.xstrm.player
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -80,6 +81,8 @@ data class PlayerUiState(
     val error: String? = null, val canTranscode: Boolean = false,
     val pipSupported: Boolean = false, val inPip: Boolean = false,
     val syncWarning: Boolean = false, val revision: Int = 0,
+    val hdrMode: HdrMode = HdrMode.AUTO, val colorBadge: String? = null,
+    val colorDetail: String = "当前画面：SDR", val displaySummary: String = "",
 )
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -88,6 +91,7 @@ fun PlayerScreen(
     player: ExoPlayer?, state: PlayerUiState, plan: PlaybackPlan?,
     onBack: () -> Unit, onSeek: (Long) -> Unit, onRetry: () -> Unit,
     onTranscode: () -> Unit, onPip: () -> Unit, onSpeed: (Float) -> Unit,
+    onHdrMode: (HdrMode) -> Unit, onPlayerView: (PlayerView?) -> Unit,
     onServerTrack: (Int, Int) -> Unit,
 ) {
     var visible by remember { mutableStateOf(true) }
@@ -100,6 +104,7 @@ fun PlayerScreen(
     var flashCount by remember { mutableIntStateOf(0) }
     val latest by rememberUpdatedState(state)
     val seek by rememberUpdatedState(onSeek)
+    val playerViewCallback by rememberUpdatedState(onPlayerView)
     LaunchedEffect(visible, state.playing, dialog, interaction, locked) {
         if (visible && state.playing && dialog == null && !locked) { delay(3500); visible = false }
     }
@@ -109,8 +114,17 @@ fun PlayerScreen(
         AndroidView(factory = { context -> PlayerView(context).apply {
             useController = false
             setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+            setShutterBackgroundColor(android.graphics.Color.BLACK)
             subtitleView?.setFractionalTextSize(0.05f)
-        } }, update = { it.player = player; it.resizeMode = resizeMode }, modifier = Modifier.fillMaxSize(), onRelease = { it.player = null })
+            playerViewCallback(this)
+        } }, update = {
+            if (it.player !== player) it.player = player
+            if (it.resizeMode != resizeMode) it.resizeMode = resizeMode
+            playerViewCallback(it)
+        }, modifier = Modifier.fillMaxSize(), onRelease = {
+            it.player = null
+            playerViewCallback(null)
+        })
         if (!state.inPip) {
             Box(Modifier.fillMaxSize().pointerInput(player, locked) {
                 detectTapGestures(onTap = { if (!locked) { visible = !visible; interaction++ } }, onDoubleTap = { point ->
@@ -127,7 +141,8 @@ fun PlayerScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(state.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (state.syncWarning) "进度同步暂时失败，正在重试" else state.method, fontSize = 10.sp, color = if (state.syncWarning) Muted else Accent)
+                        val subtitle = listOfNotNull(state.method.ifBlank { null }, state.colorBadge).joinToString(" · ")
+                        Text(if (state.syncWarning) "进度同步暂时失败，正在重试" else subtitle, fontSize = 10.sp, color = if (state.syncWarning) Muted else Accent)
                     }
                     if (player != null && state.error == null) {
                         IconButton(onClick = { dialog = "subtitles"; interaction++ }) { Icon(Icons.Rounded.Subtitles, "字幕") }
@@ -165,6 +180,9 @@ fun PlayerScreen(
                                 Icon(Icons.Rounded.Fullscreen, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp))
                                 Text(when (resizeMode) { AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "裁剪"; AspectRatioFrameLayout.RESIZE_MODE_FILL -> "拉伸"; else -> "适应" }, fontSize = 12.sp)
                             }
+                            TextButton(onClick = { dialog = "hdr"; interaction++ }) {
+                                Text(state.colorBadge ?: "色彩", fontSize = 12.sp)
+                            }
                             Spacer(Modifier.weight(1f))
                             IconButton(onClick = { locked = true; visible = false }) { Icon(Icons.Rounded.LockOpen, "锁定控制", Modifier.size(20.dp)) }
                         }
@@ -192,6 +210,22 @@ fun PlayerScreen(
                     text = { Column(Modifier.verticalScroll(rememberScrollState())) { listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
                         ChoiceRow("${formatSpeed(speed)} 倍", state.speed == speed) { onSpeed(speed); dialog = null; interaction++ }
                     } } }, confirmButton = { TextButton(onClick = { dialog = null }) { Text("完成") } })
+                "hdr" -> AlertDialog(onDismissRequest = { dialog = null; interaction++ }, title = { Text("HDR 色彩模式") },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(state.colorDetail, fontSize = 12.sp, color = Accent)
+                            if (state.displaySummary.isNotBlank()) Text(state.displaySummary, fontSize = 12.sp, color = Muted)
+                            val toneMapSupported = Build.VERSION.SDK_INT >= 31
+                            HdrMode.entries.forEach { mode ->
+                                val enabled = mode != HdrMode.SDR_TONE_MAP || toneMapSupported
+                                val label = if (!enabled) "${mode.label}（需要 Android 12+）" else mode.label
+                                ChoiceRow(label, state.hdrMode == mode, enabled) {
+                                    onHdrMode(mode); dialog = null; interaction++
+                                }
+                            }
+                            Text(state.hdrMode.summary, fontSize = 11.sp, lineHeight = 17.sp, color = Muted)
+                        }
+                    }, confirmButton = { TextButton(onClick = { dialog = null; interaction++ }) { Text("完成") } })
                 "audio", "subtitles" -> if (player != null) TrackDialog(player, plan, if (dialog == "audio") C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT,
                     onDismiss = { dialog = null; interaction++ }, onServerTrack = onServerTrack)
             }

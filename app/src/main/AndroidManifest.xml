@@ -13,7 +13,7 @@
         android:theme="@style/Theme.XStream">
         <activity
             android:name=".player.PlayerActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|colorMode|screenLayout"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:supportsPictureInPicture="true" />

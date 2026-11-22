@@ -68,6 +68,27 @@ fun SettingsScreen(session: Session, preferences: PlayerPreferences, update: ((P
                         FilterChip(preferences.subtitleLanguage == value, { update { it.copy(subtitleLanguage = value) } }, label = { Text(label, fontSize = 12.sp) })
                     } }
                 }
+                Text("HDR 色彩模式", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                val toneMapSupported = android.os.Build.VERSION.SDK_INT >= 31
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dev.xstrm.player.HdrMode.entries.forEach { mode ->
+                        val enabled = mode != dev.xstrm.player.HdrMode.SDR_TONE_MAP || toneMapSupported
+                        item {
+                            FilterChip(
+                                selected = dev.xstrm.player.HdrMode.fromId(preferences.hdrMode) == mode,
+                                onClick = { update { it.copy(hdrMode = mode.id) } },
+                                enabled = enabled,
+                                label = { Text(mode.label, fontSize = 12.sp) },
+                            )
+                        }
+                    }
+                }
+                Text(
+                    dev.xstrm.player.HdrMode.fromId(preferences.hdrMode).summary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = Muted,
+                )
                 if (pipSupported) PreferenceSwitch("离开时小窗播放", "播放中返回桌面，继续以小窗观看", preferences.autoPip) { checked -> update { it.copy(autoPip = checked) } }
             }
         }
@@ -88,7 +109,7 @@ fun SettingsScreen(session: Session, preferences: PlayerPreferences, update: ((P
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Brand()
-                Text("0.1.0 · 为你的 Jellyfin 媒体库而做", fontSize = 12.sp, color = Muted)
+                Text("0.1.1 · 为你的 Jellyfin 媒体库而做", fontSize = 12.sp, color = Muted)
             }
         }
     }
