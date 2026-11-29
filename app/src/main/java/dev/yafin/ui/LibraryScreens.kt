@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -180,6 +182,7 @@ private fun HeroCarousel(
                 item = item,
                 badge = if (item.resumeMs > 0) "继续你的故事" else heroMode.badge,
                 pageLabel = if (items.size > 1) "${page + 1} / ${items.size}" else null,
+                countdownRemaining = if (items.size > 1) { { 1f - rotationProgress.floatValue } } else null,
                 api = api,
                 onDetails = { onItem(item) },
                 onPlay = { if (item.isSeries) onItem(item) else onPlay(item, item.resumeMs > 0) },
@@ -187,7 +190,7 @@ private fun HeroCarousel(
         }
         if (items.size > 1) {
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().height(18.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -203,18 +206,17 @@ private fun HeroCarousel(
                             .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
                     )
                 }
-                HeroCountdownPie(remaining = { 1f - rotationProgress.floatValue })
             }
         }
     }
 }
 
 @Composable
-private fun HeroCountdownPie(remaining: () -> Float) {
+private fun HeroCountdownPie(remaining: () -> Float, modifier: Modifier = Modifier) {
     val progressColor = Accent
     val trackColor = Muted.copy(alpha = 0.25f)
     Canvas(
-        Modifier.size(18.dp).semantics {
+        modifier.size(18.dp).semantics(mergeDescendants = true) {
             contentDescription = "下一张海报倒计时"
             progressBarRangeInfo = ProgressBarRangeInfo(remaining(), 0f..1f)
         },
@@ -230,11 +232,13 @@ private fun HeroCountdownPie(remaining: () -> Float) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroCard(
     item: LibraryItem,
     badge: String,
     pageLabel: String?,
+    countdownRemaining: (() -> Float)?,
     api: JellyfinApi,
     onDetails: () -> Unit,
     onPlay: () -> Unit,
@@ -267,11 +271,19 @@ private fun HeroCard(
             }
             Text(item.displayName, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(metadata(item), color = Muted, fontSize = 12.sp, maxLines = 1)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(
+                Modifier.fillMaxWidth().padding(end = if (countdownRemaining != null) 34.dp else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 PlayButton(if (item.resumeMs > 0) "继续观看" else if (item.isSeries) "查看剧集" else "播放影片", onClick = onPlay)
                 OutlinedButton(onClick = onDetails, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(48.dp)) { Text("详情") }
             }
         }
+        if (countdownRemaining != null) HeroCountdownPie(
+            remaining = countdownRemaining,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+        )
     }
 }
 

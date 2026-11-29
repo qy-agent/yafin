@@ -7,7 +7,7 @@
 ## 已实现
 
 - Jellyfin 地址、用户名和密码登录，支持反向代理的 `/jellyfin/` 等路径。
-- 首页海报每 5 秒自动轮播，饼图从满到空显示切换倒计时，支持手动切换；继续观看、下一集、最近添加的电影与剧集。
+- 首页海报每 5 秒自动轮播，海报右下角的饼图从满到空显示切换倒计时，支持手动切换；继续观看、下一集、最近添加的电影与剧集。
 - 媒体库分页浏览、排序、搜索、收藏和看完状态。
 - 影片简介、演员、季和集选择。
 - 详情页刷新 Jellyfin 元数据，支持补全缺失信息、重新获取元数据及单独替换图片；需要管理员权限。
@@ -21,7 +21,7 @@
 
 ## 使用
 
-从 [GitHub Releases](https://github.com/qy-gopher/yafin/releases) 下载签名 Release APK，或者自行构建下方的 APK。Debug APK 可从 GitHub Actions 的构建产物下载。
+从 [GitHub Releases](https://github.com/qy-agent/yafin/releases) 下载签名 Release APK，或者自行构建下方的 APK。Debug APK 可从 GitHub Actions 的构建产物下载。
 
 Release 与此前的 Debug 使用不同签名。如果已安装此前的 Debug，需要先卸载再安装 Release；卸载会清除本机登录状态和设置，Jellyfin 服务器上的媒体与观看记录仍可重新加载。
 
