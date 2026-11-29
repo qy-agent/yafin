@@ -1,6 +1,7 @@
 package dev.yafin.ui
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,14 +50,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,7 +76,6 @@ import dev.yafin.data.HeroPosterMode
 import dev.yafin.data.JellyfinApi
 import dev.yafin.data.LibraryItem
 import dev.yafin.data.defaultSortAscending
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -131,6 +137,7 @@ private fun HeroCarousel(
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val rotationProgress = remember { mutableFloatStateOf(0f) }
     val itemKeys = remember(items) { items.map { it.id } }
     LaunchedEffect(itemKeys) {
         if (pagerState.currentPage != 0) pagerState.scrollToPage(0)
@@ -139,9 +146,16 @@ private fun HeroCarousel(
         if (items.size > 1) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 val autoScrollScope = this
-                snapshotFlow { pagerState.isScrollInProgress }.collectLatest { isScrolling ->
+                snapshotFlow { pagerState.isScrollInProgress to pagerState.settledPage }.collectLatest { (isScrolling, _) ->
                     if (!isScrolling) {
-                        delay(HERO_ROTATE_INTERVAL_MS)
+                        rotationProgress.floatValue = 0f
+                        val startedAtNanos = withFrameNanos { it }
+                        val intervalNanos = HERO_ROTATE_INTERVAL_MS * 1_000_000L
+                        var elapsedNanos = 0L
+                        while (elapsedNanos < intervalNanos) {
+                            elapsedNanos = withFrameNanos { it } - startedAtNanos
+                            rotationProgress.floatValue = (elapsedNanos.toFloat() / intervalNanos.toFloat()).coerceIn(0f, 1f)
+                        }
                         // Scroll changes cancel the timer, while the lifecycle owns the animation.
                         autoScrollScope.launch {
                             if (!pagerState.isScrollInProgress && pagerState.pageCount > 1) {
@@ -189,8 +203,30 @@ private fun HeroCarousel(
                             .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
                     )
                 }
+                HeroCountdownPie(remaining = { 1f - rotationProgress.floatValue })
             }
         }
+    }
+}
+
+@Composable
+private fun HeroCountdownPie(remaining: () -> Float) {
+    val progressColor = Accent
+    val trackColor = Muted.copy(alpha = 0.25f)
+    Canvas(
+        Modifier.size(18.dp).semantics {
+            contentDescription = "下一张海报倒计时"
+            progressBarRangeInfo = ProgressBarRangeInfo(remaining(), 0f..1f)
+        },
+    ) {
+        val remainingFraction = remaining().coerceIn(0f, 1f)
+        drawCircle(color = trackColor)
+        drawArc(
+            color = progressColor,
+            startAngle = -90f + 360f * (1f - remainingFraction),
+            sweepAngle = 360f * remainingFraction,
+            useCenter = true,
+        )
     }
 }
 
