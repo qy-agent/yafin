@@ -1,6 +1,6 @@
 # GitHub Releases 配置
 
-`Android Release` 工作流支持推送 `v*` 标签和手动运行。标签必须与 `app/build.gradle.kts` 的 `versionName` 完全对应，例如 `versionName = "0.1.5"` 对应 `v0.1.5`。
+`Android Release` 工作流支持推送 `v*` 标签和手动运行。标签必须与 `app/build.gradle.kts` 的 `versionName` 完全对应，例如 `versionName = "0.1.6"` 对应 `v0.1.6`。
 
 ## 配置发布签名
 
@@ -31,15 +31,15 @@ gh secret set ANDROID_KEY_PASSWORD --repo qy-gopher/yafin
 先更新 `versionCode` 和 `versionName`，提交并推送代码，再推送对应标签：
 
 ```bash
-git tag v0.1.5
-git push origin v0.1.5
+git tag v0.1.6
+git push origin v0.1.6
 ```
 
 手动发布时，在 Actions → Android Release → Run workflow 中输入已存在的版本标签。两种方式都从标签所指的提交构建。再次运行同一个标签会更新该 Release 的 APK 和校验文件。
 
 发布前会检查版本标签、签名 Secrets、Release 单元测试、Lint、APK 签名和 16 KiB ZIP 对齐。检查成功后生成：
 
-- GitHub Releases：`yafin-v0.1.5-release.apk`、`SHA256SUMS` 和自动生成的版本说明。
+- GitHub Releases：`yafin-v0.1.6-release.apk`、`SHA256SUMS` 和自动生成的版本说明。
 - GitHub Actions：同一安装包、校验文件，以及单独保存的 R8 `mapping.txt`。
 
 Release APK 启用 R8 优化、混淆和资源压缩，支持 Android 8.0 / API 26 及以上。预发布版本的标签可包含后缀（例如 `v0.2.0-rc.1`），并会标记为 GitHub Pre-release。

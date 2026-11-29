@@ -17,11 +17,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -31,11 +36,17 @@ import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +75,7 @@ fun DetailScreen(
     state: DetailState, api: JellyfinApi,
     onBack: () -> Unit, onRetry: () -> Unit, onPlay: (LibraryItem, Boolean) -> Unit,
     onSeason: (String) -> Unit, onFavorite: () -> Unit, onPlayed: () -> Unit,
+    onRefreshMetadata: (Boolean, Boolean) -> Unit,
 ) {
     val item = state.item
     when {
@@ -73,6 +86,7 @@ fun DetailScreen(
                 ?: state.episodes.firstOrNull { !it.userData.played } ?: state.episodes.firstOrNull() else item
             val overview = remember(item.overview) { Html.fromHtml(item.overview.orEmpty(), Html.FROM_HTML_MODE_LEGACY).toString().trim() }
             var expanded by remember(item.id) { mutableStateOf(false) }
+            var showMetadataRefresh by rememberSaveable(item.id) { mutableStateOf(false) }
             var episodesAscending by rememberSaveable(item.id) { mutableStateOf(true) }
             val displayedEpisodes = remember(state.episodes, episodesAscending) {
                 if (episodesAscending) state.episodes else state.episodes.asReversed()
@@ -112,15 +126,25 @@ fun DetailScreen(
                             }, modifier = Modifier.weight(1f), enabled = playable != null) { playable?.let { onPlay(it, true) } }
                             if (playable != null && playable.resumeMs > 0) OutlinedButton(onClick = { onPlay(playable, false) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(48.dp)) { Text("从头播放", fontSize = 12.sp) }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                            TextButton(onClick = onFavorite, enabled = !state.actionLoading) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = onFavorite, enabled = !state.actionLoading && !state.metadataRefreshLoading) {
                                 Icon(if (item.userData.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, Modifier.size(19.dp))
                                 Spacer(Modifier.width(6.dp)); Text(if (item.userData.favorite) "已收藏" else "收藏")
                             }
-                            TextButton(onClick = onPlayed, enabled = !state.actionLoading) {
+                            TextButton(onClick = onPlayed, enabled = !state.actionLoading && !state.metadataRefreshLoading) {
                                 Icon(if (item.userData.played) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline, null, Modifier.size(19.dp))
                                 Spacer(Modifier.width(6.dp)); Text(if (item.userData.played) "已看完" else "标记看完")
                             }
+                            TextButton(onClick = { showMetadataRefresh = true }, enabled = !state.actionLoading && !state.metadataRefreshLoading) {
+                                if (state.metadataRefreshLoading) CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Rounded.Refresh, null, Modifier.size(19.dp))
+                                Spacer(Modifier.width(6.dp)); Text(if (state.metadataRefreshLoading) "正在提交" else "刷新元数据")
+                            }
+                        }
+                        if (state.metadataRefreshError != null) Text(state.metadataRefreshError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (state.metadataRefreshSubmitted) {
+                            Text("刷新请求已提交，Jellyfin 正在后台处理。完成后可重新加载详情查看结果。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                            TextButton(onClick = onRetry, enabled = !state.actionLoading && !state.metadataRefreshLoading) { Text("重新加载详情") }
                         }
                         if (item.genres.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             item.genres.forEach { genre -> Text(genre, Modifier.clip(RoundedCornerShape(6.dp)).background(Panel).padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 11.sp, color = Muted) }
@@ -185,8 +209,52 @@ fun DetailScreen(
                     if (info.isNotEmpty()) Text(info, Modifier.padding(horizontal = 24.dp), fontSize = 12.sp, color = Muted)
                 }
             }
+            if (showMetadataRefresh) MetadataRefreshDialog(item.name,
+                onDismiss = { showMetadataRefresh = false },
+                onSubmit = { replaceMetadata, replaceImages ->
+                    showMetadataRefresh = false
+                    onRefreshMetadata(replaceMetadata, replaceImages)
+                })
         }
     }
+}
+
+@Composable
+private fun MetadataRefreshDialog(title: String, onDismiss: () -> Unit, onSubmit: (Boolean, Boolean) -> Unit) {
+    var replaceMetadata by rememberSaveable { mutableStateOf(false) }
+    var replaceImages by rememberSaveable { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("刷新元数据") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(title, fontWeight = FontWeight.Medium)
+                Column(Modifier.selectableGroup()) {
+                    listOf(false, true).forEach { replace ->
+                        Row(Modifier.fillMaxWidth().selectable(selected = replaceMetadata == replace, role = Role.RadioButton,
+                            onClick = { replaceMetadata = replace }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = replaceMetadata == replace, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(if (replace) "重新获取元数据" else "补全缺失信息", fontSize = 14.sp)
+                                Text(if (replace) "替换现有的简介、演员等元数据" else "获取缺失的元数据和图片", color = Muted, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().toggleable(value = replaceImages, role = Role.Checkbox,
+                    onValueChange = { replaceImages = it }), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = replaceImages, onCheckedChange = null)
+                    Spacer(Modifier.width(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("替换现有图片", fontSize = 14.sp)
+                        Text("重新获取海报与背景图", color = Muted, fontSize = 12.sp)
+                    }
+                }
+                Text("需要 Jellyfin 管理员权限。请求提交后由服务器在后台处理。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSubmit(replaceMetadata, replaceImages) }) { Text("提交刷新") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 @Composable

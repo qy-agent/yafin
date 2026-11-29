@@ -173,6 +173,21 @@ class JellyfinApi(val session: Session, private val client: OkHttpClient = httpC
         send("Users/${session.userId}/PlayedItems/$id", if (played) "POST" else "DELETE")
     }
 
+    /** A successful response means the server queued the refresh, not that it finished. */
+    suspend fun refreshMetadata(id: String, replaceMetadata: Boolean = false, replaceImages: Boolean = false) {
+        try {
+            send("Items/$id/Refresh", "POST", query = mapOf(
+                "metadataRefreshMode" to if (replaceMetadata) "FullRefresh" else "Default",
+                "imageRefreshMode" to if (replaceImages) "FullRefresh" else "Default",
+                "replaceAllMetadata" to replaceMetadata.toString(),
+                "replaceAllImages" to replaceImages.toString(),
+            ))
+        } catch (error: ApiException) {
+            if (error.status == 403) throw ApiException("刷新元数据需要 Jellyfin 管理员权限", 403)
+            throw error
+        }
+    }
+
     suspend fun playbackInfo(
         id: String,
         forceTranscode: Boolean = false,

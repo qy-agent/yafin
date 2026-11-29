@@ -130,7 +130,8 @@ fun AppRoot(viewModel: AppViewModel, onPlay: (LibraryItem, Boolean) -> Unit, onO
                 when {
                     detailId != null -> DetailScreen(detail, api, onBack = { detailId = null },
                         onRetry = { detailId?.let(viewModel::showDetail) }, onPlay = onPlay,
-                        onSeason = viewModel::selectSeason, onFavorite = viewModel::toggleFavorite, onPlayed = viewModel::togglePlayed)
+                        onSeason = viewModel::selectSeason, onFavorite = viewModel::toggleFavorite, onPlayed = viewModel::togglePlayed,
+                        onRefreshMetadata = viewModel::refreshMetadata)
                     libraryId != null -> BrowserScreen(libraryName, browse, api,
                         onBack = { libraryId = null }, onItem = openItem, onMore = viewModel::loadMore,
                         onSort = { sort, ascending -> viewModel.browse(libraryId.orEmpty(), sort, favorites, ascending) })

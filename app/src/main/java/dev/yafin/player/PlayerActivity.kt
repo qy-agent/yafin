@@ -171,7 +171,7 @@ class PlayerActivity : ComponentActivity() {
             .readTimeout(30, TimeUnit.SECONDS)
             .addNetworkInterceptor(PlaybackHeadersInterceptor(session?.serverUrl?.toHttpUrl(), session?.authorization(), resolved.url, resolved.headers))
             .build()
-        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("Yafin/0.1.5")
+        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("Yafin/0.1.6")
         val mimeType = StreamTypeDetector.detect(resolved.url, resolved.source.container, streamClient)
         displayCapabilities = DisplayColorCapabilities.detect(this)
         state = state.copy(

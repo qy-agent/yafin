@@ -102,6 +102,59 @@ class JellyfinApiTest {
         assertEquals("true", body["IsPaused"]?.jsonPrimitive?.content)
     }
 
+    @Test fun `metadata refresh queues a scoped authenticated request and defaults to filling missing data`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+        api.refreshMetadata("movie")
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/jellyfin/Items/movie/Refresh", request.requestUrl!!.encodedPath)
+        assertTrue(request.getHeader("Authorization")!!.contains("test-token"))
+        val url = request.requestUrl!!
+        assertEquals("Default", url.queryParameter("metadataRefreshMode"))
+        assertEquals("Default", url.queryParameter("imageRefreshMode"))
+        assertEquals("false", url.queryParameter("replaceAllMetadata"))
+        assertEquals("false", url.queryParameter("replaceAllImages"))
+    }
+
+    @Test fun `replacing metadata leaves existing images unless replacement is selected`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+        api.refreshMetadata("series", replaceMetadata = true)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("FullRefresh", url.queryParameter("metadataRefreshMode"))
+        assertEquals("true", url.queryParameter("replaceAllMetadata"))
+        assertEquals("Default", url.queryParameter("imageRefreshMode"))
+        assertEquals("false", url.queryParameter("replaceAllImages"))
+    }
+
+    @Test fun `image replacement can be requested independently of metadata replacement`() = runBlocking {
+        for (replaceMetadata in listOf(false, true)) {
+            server.enqueue(MockResponse().setResponseCode(204))
+            api.refreshMetadata("movie", replaceMetadata = replaceMetadata, replaceImages = true)
+            val url = server.takeRequest().requestUrl!!
+            assertEquals(if (replaceMetadata) "FullRefresh" else "Default", url.queryParameter("metadataRefreshMode"))
+            assertEquals(replaceMetadata.toString(), url.queryParameter("replaceAllMetadata"))
+            assertEquals("FullRefresh", url.queryParameter("imageRefreshMode"))
+            assertEquals("true", url.queryParameter("replaceAllImages"))
+        }
+    }
+
+    @Test fun `metadata refresh permission errors explain the administrator requirement`() {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("signed-url-secret"))
+        val error = assertThrows(ApiException::class.java) { runBlocking { api.refreshMetadata("movie") } }
+        assertEquals(403, error.status)
+        assertEquals("刷新元数据需要 Jellyfin 管理员权限", error.message)
+        assertFalse(error.message.orEmpty().contains("signed-url-secret"))
+    }
+
+    @Test fun `metadata refresh preserves expired login and missing item errors`() {
+        for (status in listOf(401, 404)) {
+            server.enqueue(MockResponse().setResponseCode(status))
+            val error = assertThrows(ApiException::class.java) { runBlocking { api.refreshMetadata("movie") } }
+            assertEquals(status, error.status)
+            assertFalse(error.message.orEmpty().contains("管理员"))
+        }
+    }
+
     @Test fun `null optional metadata from a server does not crash library decoding`() = runBlocking {
         respond("""{"Id":"movie","Name":"Movie","Overview":null,"ImageTags":null,"MediaSources":null,"UserData":null,"ExtraServerField":123}""")
         val item = api.item("movie")

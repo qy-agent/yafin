@@ -48,6 +48,8 @@ data class DetailState(
     val seasons: List<LibraryItem> = emptyList(), val selectedSeason: String? = null,
     val episodes: List<LibraryItem> = emptyList(), val episodesLoading: Boolean = false,
     val episodeError: String? = null, val actionLoading: Boolean = false,
+    val metadataRefreshLoading: Boolean = false, val metadataRefreshSubmitted: Boolean = false,
+    val metadataRefreshError: String? = null,
 )
 
 class AppViewModel(val graph: AppGraph) : ViewModel() {
@@ -71,11 +73,12 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     private var detailJob: Job? = null
     private var seasonJob: Job? = null
     private var searchJob: Job? = null
+    private var metadataRefreshJob: Job? = null
 
     init {
         viewModelScope.launch {
             session.collect { value ->
-                homeJob?.cancel(); featuredJob?.cancel(); browseJob?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel()
+                homeJob?.cancel(); featuredJob?.cancel(); browseJob?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel(); metadataRefreshJob?.cancel()
                 homeMutable.value = HomeState()
                 browseMutable.value = BrowseState()
                 detailMutable.value = DetailState()
@@ -218,7 +221,8 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     }
 
     fun showDetail(id: String) {
-        detailJob?.cancel(); seasonJob?.cancel()
+        val previousSeason = detailMutable.value.takeIf { it.item?.id == id }?.selectedSeason
+        detailJob?.cancel(); seasonJob?.cancel(); metadataRefreshJob?.cancel()
         detailMutable.value = DetailState()
         detailJob = viewModelScope.launch {
             try {
@@ -227,7 +231,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
                 val seasons = if (item.isSeries) api.seasons(id) else emptyList()
                 detailMutable.value = DetailState(item = item, loading = false, seasons = seasons)
                 if (seasons.isNotEmpty()) {
-                    val resumeSeason = homeMutable.value.resume.firstOrNull { it.seriesId == id }?.seasonId
+                    val resumeSeason = previousSeason ?: homeMutable.value.resume.firstOrNull { it.seriesId == id }?.seasonId
                         ?: homeMutable.value.nextUp.firstOrNull { it.seriesId == id }?.seasonId
                     selectSeason(seasons.firstOrNull { it.id == resumeSeason }?.id
                         ?: seasons.firstOrNull { (it.index ?: 0) > 0 }?.id ?: seasons.first().id)
@@ -263,9 +267,30 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         item.copy(userData = item.userData.copy(played = played, positionTicks = 0))
     }
 
+    fun refreshMetadata(replaceMetadata: Boolean = false, replaceImages: Boolean = false) {
+        val current = detailMutable.value
+        val item = current.item ?: return
+        val activeSession = session.value ?: return
+        if (current.actionLoading || current.metadataRefreshLoading) return
+        val api = graph.api(activeSession)
+        detailMutable.value = current.copy(metadataRefreshLoading = true, metadataRefreshSubmitted = false, metadataRefreshError = null)
+        metadataRefreshJob = viewModelScope.launch {
+            try {
+                api.refreshMetadata(item.id, replaceMetadata, replaceImages)
+                if (session.value != activeSession || detailMutable.value.item?.id != item.id) return@launch
+                detailMutable.value = detailMutable.value.copy(metadataRefreshLoading = false, metadataRefreshSubmitted = true)
+                notify("刷新请求已提交，Jellyfin 正在后台处理")
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (session.value != activeSession || detailMutable.value.item?.id != item.id) return@launch
+                detailMutable.value = detailMutable.value.copy(metadataRefreshLoading = false, metadataRefreshError = userMessage(error))
+            }
+        }
+    }
+
     private fun changeItem(action: suspend (LibraryItem) -> LibraryItem) {
         val current = detailMutable.value.item ?: return
-        if (detailMutable.value.actionLoading) return
+        if (detailMutable.value.actionLoading || detailMutable.value.metadataRefreshLoading) return
         viewModelScope.launch {
             detailMutable.value = detailMutable.value.copy(actionLoading = true)
             try {

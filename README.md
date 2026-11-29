@@ -10,6 +10,7 @@
 - 首页海报每 5 秒自动轮播，饼图从满到空显示切换倒计时，支持手动切换；继续观看、下一集、最近添加的电影与剧集。
 - 媒体库分页浏览、排序、搜索、收藏和看完状态。
 - 影片简介、演员、季和集选择。
+- 详情页刷新 Jellyfin 元数据，支持补全缺失信息、重新获取元数据及单独替换图片；需要管理员权限。
 - 视频直连、服务器直传、HLS 转码；直连失败时自动尝试服务器转码。
 - 字幕、音轨、倍速、进度拖动、双击前进/后退十秒、画面比例与控制锁定。
 - Jellyfin 播放开始、暂停、进度与结束同步，退出时清理转码会话。
@@ -27,6 +28,8 @@ Release 与此前的 Debug 使用不同签名。如果已安装此前的 Debug�
 打开应用，输入 `http://192.168.1.10:8096` 或你的 HTTPS Jellyfin 地址，再输入 Jellyfin 用户名和密码。影片、海报和字幕来自自己的服务器。
 
 在局域网中可以使用 HTTP。HTTPS 需要受 Android 系统信任的证书，推荐使用有效的公共证书。
+
+在影片或剧集详情页点击“刷新元数据”，选择补全缺失信息或重新获取元数据，也可单独选择替换现有图片。默认补全缺失信息。Jellyfin 接受请求后在后台处理，完成后点击“重新加载详情”查看结果。现有首页和媒体库的刷新按钮用于重新读取列表。
 
 ## STRM
 
@@ -77,15 +80,15 @@ Release 启用 R8 代码优化、混淆和资源压缩。将 `keystore.propertie
 
 ### GitHub Releases 自动发布
 
-普通分支推送和 Pull Request 继续构建 Debug APK。配置发布签名 Secrets 后，推送与 `versionName` 一致的 `v*` 标签（例如 `v0.1.5`），会自动执行 Release 单元测试、Lint、R8 构建和签名验证，再把 APK 与 `SHA256SUMS` 上传到 GitHub Releases。混淆映射保存在对应 Actions 的构建产物中。
+普通分支推送和 Pull Request 继续构建 Debug APK。配置发布签名 Secrets 后，推送与 `versionName` 一致的 `v*` 标签（例如 `v0.1.6`），会自动执行 Release 单元测试、Lint、R8 构建和签名验证，再把 APK 与 `SHA256SUMS` 上传到 GitHub Releases。混淆映射保存在对应 Actions 的构建产物中。
 
 也可以在 Actions 中手动运行 **Android Release**，输入已存在的版本标签。签名 Secrets 和发布命令见 [GitHub Releases 配置](docs/github-releases.md)。
 
 ## 验证与边界
 
-单元测试覆盖 Jellyfin 登录、分页、转码协商、进度单位、STRM 解析、签名参数、请求头和跨域 302 跳转。真实服务器的格式、转码权限和网盘直链有效期仍会影响实际播放。
+单元测试覆盖 Jellyfin 登录、分页、元数据刷新参数与权限反馈、转码协商、进度单位、STRM 解析、签名参数、请求头和跨域 302 跳转。真实服务器的格式、转码权限和网盘直链有效期仍会影响实际播放。
 
-33 项测试、静态检查和 Android 11 模拟器中的完整播放流程已通过。模拟器实际验证了 STRM 302 播放、请求头、字幕、倍速、续播、进度回写、登录恢复和自动 HLS 转码。详细记录与界面截图见 [验证记录](docs/verification.md)。
+57 项单元测试和静态检查已通过。此前的 Android 11 模拟器验证了 STRM 302 播放、请求头、字幕、倍速、续播、进度回写、登录恢复和自动 HLS 转码。详细记录与界面截图见 [验证记录](docs/verification.md)。
 
 Media3 使用设备可用的解码器；HEVC、AV1、HDR 等取决于硬件与 Android 版本。DTS/TrueHD 等不兼容音轨可交由 Jellyfin 转码。ASS 字幕支持基础渲染，PGS 等位图字幕可通过 Jellyfin 转码烧录。此版本不包含 MPV/FFmpeg 软件解码器、蓝光菜单、离线下载或 Android TV 专用界面。
 
