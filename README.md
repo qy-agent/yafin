@@ -20,7 +20,7 @@
 
 ## 使用
 
-安装 `artifacts/xstream-release.apk`（发布签名版本），或者自行构建下方的 APK。调试版本仍保留在 `artifacts/xstream-debug.apk`。
+从 [GitHub Releases](https://github.com/qy-gopher/yafin/releases) 下载签名 Release APK，或者自行构建下方的 APK。Debug APK 可从 GitHub Actions 的构建产物下载。
 
 Release 与此前的 Debug 使用不同签名。如果已安装此前的 Debug，需要先卸载再安装 Release；卸载会清除本机登录状态和设置，Jellyfin 服务器上的媒体与观看记录仍可重新加载。
 
@@ -74,6 +74,12 @@ Release 启用 R8 代码优化、混淆和资源压缩。将 `keystore.propertie
 配置签名后，APK 位于 `app/build/outputs/apk/release/app-release.apk`；未配置签名时输出 `app-release-unsigned.apk`，需要签名才能安装。相对的密钥路径从项目根目录解析。
 
 `keystore.properties` 和密钥文件不包含在源码包中，也已加入 Git 忽略规则。后续版本需保留相同签名才能覆盖升级。当前 Release 的构建、签名和验证记录见 [发布版本记录](docs/release.md)。
+
+### GitHub Releases 自动发布
+
+普通分支推送和 Pull Request 继续构建 Debug APK。配置发布签名 Secrets 后，推送与 `versionName` 一致的 `v*` 标签（例如 `v0.1.5`），会自动执行 Release 单元测试、Lint、R8 构建和签名验证，再把 APK 与 `SHA256SUMS` 上传到 GitHub Releases。混淆映射保存在对应 Actions 的构建产物中。
+
+也可以在 Actions 中手动运行 **Android Release**，输入已存在的版本标签。签名 Secrets 和发布命令见 [GitHub Releases 配置](docs/github-releases.md)。
 
 ## 验证与边界
 
