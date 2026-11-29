@@ -62,11 +62,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.yafin.data.HeroPosterMode
 import dev.yafin.data.JellyfinApi
 import dev.yafin.data.LibraryItem
 import dev.yafin.data.defaultSortAscending
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -126,16 +130,27 @@ private fun HeroCarousel(
 ) {
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val itemKeys = remember(items) { items.map { it.id } }
     LaunchedEffect(itemKeys) {
         if (pagerState.currentPage != 0) pagerState.scrollToPage(0)
     }
-    LaunchedEffect(itemKeys, pagerState.isScrollInProgress) {
-        if (items.size > 1 && !pagerState.isScrollInProgress) {
-            while (true) {
-                delay(HERO_ROTATE_INTERVAL_MS)
-                val nextPage = (pagerState.currentPage + 1) % items.size
-                pagerState.animateScrollToPage(nextPage)
+    LaunchedEffect(pagerState, itemKeys, lifecycleOwner) {
+        if (items.size > 1) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val autoScrollScope = this
+                snapshotFlow { pagerState.isScrollInProgress }.collectLatest { isScrolling ->
+                    if (!isScrolling) {
+                        delay(HERO_ROTATE_INTERVAL_MS)
+                        // Scroll changes cancel the timer, while the lifecycle owns the animation.
+                        autoScrollScope.launch {
+                            if (!pagerState.isScrollInProgress && pagerState.pageCount > 1) {
+                                val nextPage = (pagerState.currentPage + 1) % pagerState.pageCount
+                                pagerState.animateScrollToPage(nextPage)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
