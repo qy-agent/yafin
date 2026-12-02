@@ -57,9 +57,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -118,7 +115,7 @@ fun AppRoot(viewModel: AppViewModel, onPlay: (LibraryItem, Boolean) -> Unit, onO
                     NavigationBar(containerColor = Ink, tonalElevation = 0.dp) {
                         listOf("home" to "首页", "library" to "媒体库", "search" to "搜索", "settings" to "设置").forEach { (id, label) ->
                             val icon = when (id) { "home" -> Icons.Rounded.Home; "library" -> Icons.Rounded.VideoLibrary; "search" -> Icons.Rounded.Search; else -> Icons.Rounded.Settings }
-                            NavigationBarItem(selected = tab == id, onClick = { tab = id }, icon = { Icon(icon, label) }, label = { Text(label, fontSize = 11.sp) },
+                            NavigationBarItem(selected = tab == id, onClick = { tab = id }, icon = { Icon(icon, label) }, label = { Text(label, fontSize = 12.sp) },
                                 colors = NavigationBarItemDefaults.colors(selectedIconColor = Accent, selectedTextColor = Accent,
                                     indicatorColor = Accent.copy(alpha = 0.10f), unselectedIconColor = Muted, unselectedTextColor = Muted))
                         }
@@ -152,17 +149,16 @@ fun LoginScreen(state: LoginState, modifier: Modifier = Modifier, onConnect: (St
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-    Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(LoginGlow, Ink), radius = 950f))) {
-        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 32.dp),
+    Box(modifier.fillMaxSize().background(Ink)) {
+        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Brand(large = true)
-                Spacer(Modifier.height(12.dp))
-                Text("你的媒体，\n你的私人影院。", fontSize = 36.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
-                Text("连接 Jellyfin，把喜欢的电影和剧集带在身边。", color = Muted, fontSize = 15.sp, lineHeight = 24.sp)
                 Spacer(Modifier.height(8.dp))
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Panel.copy(alpha = 0.85f)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("连接媒体库", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text("连接你的媒体库", style = MaterialTheme.typography.headlineMedium)
+                Text("登录 Jellyfin，开始观看喜欢的电影和剧集。", color = Muted, fontSize = 14.sp, lineHeight = 22.sp)
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("服务器地址") }, placeholder = { Text("http://192.168.1.10:8096") },
                         leadingIcon = { Icon(Icons.Rounded.Public, null) }, singleLine = true, enabled = !state.loading, shape = RoundedCornerShape(12.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next))

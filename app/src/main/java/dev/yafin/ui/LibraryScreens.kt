@@ -7,14 +7,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,30 +31,39 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -95,34 +104,36 @@ fun HomeScreen(
         if (state.featured.isNotEmpty()) state.featured
         else selectHeroPosters(emptyList(), state.movies, state.series, state.resume, heroMode)
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Brand(Modifier.weight(1f))
-                IconButton(onClick = onRefresh, enabled = !state.loading) { Icon(Icons.Rounded.Refresh, "刷新媒体库", tint = Muted) }
-                IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, "搜索") }
-            }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = PagePadding, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Brand(Modifier.weight(1f))
+            IconButton(onClick = onRefresh, enabled = !state.loading) { Icon(Icons.Rounded.Refresh, "刷新媒体库", tint = Muted) }
+            IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, "搜索") }
         }
-        if (state.loading && state.featured.isEmpty() && state.movies.isEmpty() && state.resume.isEmpty() && state.series.isEmpty()) {
-            item { Loading() }
-        } else {
-            if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) }
-            if (state.error != null) item { EmptyState("暂时无法加载媒体库", state.error, retry = onRefresh) }
-            if (heroItems.isNotEmpty()) item {
-                HeroCarousel(heroItems, heroMode, api, onItem = onItem, onPlay = onPlay)
-            }
-            if (state.libraries.isNotEmpty()) item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    item { LibraryChip("全部影片") { onLibrary("", "全部影片") } }
-                    items(state.libraries, key = { it.id }) { LibraryChip(it.name) { onLibrary(it.id, it.name) } }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+            if (state.loading && state.featured.isEmpty() && state.movies.isEmpty() && state.resume.isEmpty() && state.series.isEmpty()) {
+                item { Loading() }
+            } else {
+                if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = PagePadding)) }
+                if (state.error != null) item { EmptyState("暂时无法加载媒体库", state.error, retry = onRefresh) }
+                if (heroItems.isNotEmpty()) item {
+                    HeroCarousel(heroItems, heroMode, api, onItem = onItem, onPlay = onPlay)
                 }
-            }
-            if (state.resume.isNotEmpty()) item { MediaShelf("继续观看", state.resume, api, true, onItem) }
-            if (state.nextUp.isNotEmpty()) item { MediaShelf("接着看下一集", state.nextUp, api, true, onItem) }
-            if (state.movies.isNotEmpty()) item { MediaShelf("最近添加的电影", state.movies, api, false, onItem) }
-            if (state.series.isNotEmpty()) item { MediaShelf("最近添加的剧集", state.series, api, false, onItem) }
-            if (heroItems.isEmpty() && state.error == null) item {
-                EmptyState("这里还没有影片", "在 Jellyfin 中添加电影或剧集媒体库后，刷新即可看到。")
+                if (state.resume.isNotEmpty()) item { MediaShelf("继续观看", state.resume, api, true, onItem) }
+                if (state.nextUp.isNotEmpty()) item { MediaShelf("下一集", state.nextUp, api, true, onItem) }
+                if (state.movies.isNotEmpty()) item {
+                    val library = state.libraries.filter { it.collectionType == "movies" }.singleOrNull()
+                    MediaShelf("最近添加的电影", state.movies, api, false, onItem,
+                        onMore = library?.let { { onLibrary(it.id, it.name) } })
+                }
+                if (state.series.isNotEmpty()) item {
+                    val library = state.libraries.filter { it.collectionType == "tvshows" }.singleOrNull()
+                    MediaShelf("最近添加的剧集", state.series, api, false, onItem,
+                        onMore = library?.let { { onLibrary(it.id, it.name) } })
+                }
+                if (heroItems.isEmpty() && state.error == null) item {
+                    EmptyState("这里还没有影片", "在 Jellyfin 中添加电影或剧集媒体库后，刷新即可看到。")
+                }
             }
         }
     }
@@ -170,10 +181,10 @@ private fun HeroCarousel(
             }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         HorizontalPager(
             state = pagerState,
-            contentPadding = PaddingValues(horizontal = 24.dp),
+            contentPadding = PaddingValues(horizontal = PagePadding),
             pageSpacing = 12.dp,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
@@ -181,7 +192,6 @@ private fun HeroCarousel(
             HeroCard(
                 item = item,
                 badge = if (item.resumeMs > 0) "继续你的故事" else heroMode.badge,
-                pageLabel = if (items.size > 1) "${page + 1} / ${items.size}" else null,
                 countdownRemaining = if (items.size > 1) { { 1f - rotationProgress.floatValue } } else null,
                 api = api,
                 onDetails = { onItem(item) },
@@ -190,21 +200,22 @@ private fun HeroCarousel(
         }
         if (items.size > 1) {
             Row(
-                Modifier.fillMaxWidth().height(18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 repeat(items.size) { index ->
                     val selected = pagerState.currentPage == index
-                    val width by animateDpAsState(if (selected) 22.dp else 7.dp, label = "heroIndicatorWidth")
+                    val width by animateDpAsState(if (selected) 18.dp else 5.dp, label = "heroIndicatorWidth")
                     Box(
-                        Modifier
-                            .height(7.dp)
-                            .width(width)
-                            .clip(CircleShape)
-                            .background(if (selected) Accent else Muted.copy(alpha = 0.35f))
-                            .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
-                    )
+                        Modifier.size(40.dp).clip(CircleShape)
+                            .semantics { contentDescription = "第 ${index + 1} 张推荐海报" }
+                            .clickable(role = Role.Button) { scope.launch { pagerState.animateScrollToPage(index) } },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.height(4.dp).width(width).clip(CircleShape)
+                            .background(if (selected) Accent else Muted.copy(alpha = 0.25f)))
+                    }
                 }
             }
         }
@@ -213,8 +224,8 @@ private fun HeroCarousel(
 
 @Composable
 private fun HeroCountdownPie(remaining: () -> Float, modifier: Modifier = Modifier) {
-    val progressColor = Accent
-    val trackColor = Muted.copy(alpha = 0.25f)
+    val progressColor = Color.White.copy(alpha = 0.85f)
+    val trackColor = Color.White.copy(alpha = 0.25f)
     Canvas(
         modifier.size(18.dp).semantics(mergeDescendants = true) {
             contentDescription = "下一张海报倒计时"
@@ -232,52 +243,39 @@ private fun HeroCountdownPie(remaining: () -> Float, modifier: Modifier = Modifi
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroCard(
     item: LibraryItem,
     badge: String,
-    pageLabel: String?,
     countdownRemaining: (() -> Float)?,
     api: JellyfinApi,
     onDetails: () -> Unit,
     onPlay: () -> Unit,
 ) {
-    Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onDetails)) {
-        Artwork(api.imageUrl(item, backdrop = true, width = 1280), api.session, Modifier.fillMaxSize(), item.displayName)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.06f), Ink.copy(alpha = 0.30f), Ink.copy(alpha = 0.95f)))))
-        Row(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                badge,
-                Modifier.clip(RoundedCornerShape(6.dp)).background(Ink.copy(alpha = 0.65f)).padding(horizontal = 10.dp, vertical = 6.dp),
-                fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Accent, letterSpacing = 1.sp,
-            )
-            if (pageLabel != null) {
-                Text(
-                    pageLabel,
-                    Modifier.clip(RoundedCornerShape(6.dp)).background(Ink.copy(alpha = 0.65f)).padding(horizontal = 8.dp, vertical = 5.dp),
-                    fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Muted,
-                )
+    Box(Modifier.fillMaxWidth().heightIn(min = 300.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onDetails)) {
+        Artwork(api.imageUrl(item, backdrop = true, width = 1280), api.session, Modifier.matchParentSize(), item.displayName)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(ArtworkScrim.copy(alpha = 0.08f), ArtworkScrim.copy(alpha = 0.35f), ArtworkScrim.copy(alpha = 0.94f)))))
+        Text(badge, Modifier.align(Alignment.TopStart).padding(16.dp).clip(RoundedCornerShape(6.dp))
+            .background(ArtworkScrim.copy(alpha = 0.45f)).padding(horizontal = 10.dp, vertical = 6.dp),
+            fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.9f))
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 110.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(item.displayName, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 34.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (item.rating != null) {
+                    Icon(Icons.Rounded.Star, null, Modifier.size(14.dp), tint = Color(0xFFFFD58A))
+                    Text(String.format(Locale.US, "%.1f", item.rating), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("·", color = Color.White.copy(alpha = 0.65f))
+                }
+                Text(metadata(item), Modifier.weight(1f), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-            if (item.rating != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Star, null, Modifier.size(15.dp), tint = Accent); Spacer(Modifier.width(5.dp))
-                Text(String.format(Locale.US, "%.1f", item.rating), color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            }
-            Text(item.displayName, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(metadata(item), color = Muted, fontSize = 12.sp, maxLines = 1)
-            FlowRow(
-                Modifier.fillMaxWidth().padding(end = if (countdownRemaining != null) 34.dp else 0.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                PlayButton(if (item.resumeMs > 0) "继续观看" else if (item.isSeries) "查看剧集" else "播放影片", onClick = onPlay)
-                OutlinedButton(onClick = onDetails, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(48.dp)) { Text("详情") }
+            Row(Modifier.fillMaxWidth().padding(end = if (countdownRemaining != null) 26.dp else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlayButton(if (item.resumeMs > 0) "继续观看" else if (item.isSeries) "查看剧集" else "播放影片",
+                    modifier = Modifier.weight(1f, fill = false), onClick = onPlay)
+                IconButton(onClick = onDetails) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "查看影片详情", tint = Color.White)
+                }
             }
         }
         if (countdownRemaining != null) HeroCountdownPie(
@@ -288,38 +286,49 @@ private fun HeroCard(
 }
 
 @Composable
-private fun LibraryChip(name: String, onClick: () -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Panel).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Rounded.Folder, null, Modifier.size(17.dp), tint = Accent)
-        Text(name, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun MediaShelf(title: String, items: List<LibraryItem>, api: JellyfinApi, landscape: Boolean, onItem: (LibraryItem) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("${items.size}", color = Muted, fontSize = 12.sp)
+private fun MediaShelf(title: String, items: List<LibraryItem>, api: JellyfinApi, landscape: Boolean, onItem: (LibraryItem) -> Unit, onMore: (() -> Unit)? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = PagePadding), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (onMore != null) TextButton(onClick = onMore, colors = ButtonDefaults.textButtonColors(contentColor = Muted)) {
+                Text("全部", fontSize = 12.sp)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(16.dp))
+            }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(items, key = { it.id }) { item -> MediaCard(item, api, Modifier.width(if (landscape) 216.dp else 132.dp), landscape) { onItem(item) } }
+        LazyRow(contentPadding = PaddingValues(horizontal = PagePadding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(items, key = { it.id }) { item -> MediaCard(item, api, Modifier.width(if (landscape) 208.dp else 128.dp), landscape) { onItem(item) } }
         }
     }
 }
 
 @Composable
 fun LibraryScreen(state: HomeState, api: JellyfinApi, onLibrary: (String, String, Boolean) -> Unit, onRefresh: () -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenHeader("媒体库", api.session.serverName) { IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "刷新") } } }
-        item { CollectionRow("全部影片", "浏览所有电影和剧集", Icons.Rounded.VideoLibrary) { onLibrary("", "全部影片", false) } }
-        item { CollectionRow("我的收藏", "想再看一遍的故事", Icons.Rounded.Favorite) { onLibrary("", "我的收藏", true) } }
-        if (state.loading && state.libraries.isEmpty()) item { Loading() }
-        if (state.error != null) item { EmptyState("无法读取媒体库", state.error, retry = onRefresh) }
-        items(state.libraries, key = { it.id }) { library ->
-            CollectionRow(library.name, when (library.collectionType) { "movies" -> "电影"; "tvshows" -> "剧集"; else -> "视频媒体库" }, Icons.Rounded.Folder) {
-                onLibrary(library.id, library.name, false)
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("媒体库", api.session.serverName) {
+            IconButton(onClick = onRefresh, enabled = !state.loading) { Icon(Icons.Rounded.Refresh, "刷新媒体库", tint = Muted) }
+        }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            item {
+                Column(Modifier.padding(horizontal = PagePadding).clip(RoundedCornerShape(16.dp)).background(Panel)) {
+                    CollectionRow("全部影片", "浏览所有电影和剧集", Icons.Rounded.VideoLibrary) { onLibrary("", "全部影片", false) }
+                    HorizontalDivider(Modifier.padding(horizontal = PagePadding), color = Divider, thickness = 0.5.dp)
+                    CollectionRow("我的收藏", "收藏的电影和剧集", Icons.Rounded.Favorite) { onLibrary("", "我的收藏", true) }
+                }
+            }
+            if (state.loading && state.libraries.isEmpty()) item { Loading() }
+            if (state.error != null) item { EmptyState("无法读取媒体库", state.error, retry = onRefresh) }
+            if (state.libraries.isNotEmpty()) item {
+                Column(Modifier.padding(horizontal = PagePadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("服务器媒体库", Modifier.padding(start = 4.dp), fontSize = 12.sp, color = Muted)
+                    Column(Modifier.clip(RoundedCornerShape(16.dp)).background(Panel)) {
+                        state.libraries.forEachIndexed { index, library ->
+                            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = PagePadding), color = Divider, thickness = 0.5.dp)
+                            CollectionRow(library.name, when (library.collectionType) { "movies" -> "电影"; "tvshows" -> "剧集"; else -> "视频媒体库" }, Icons.Rounded.Folder) {
+                                onLibrary(library.id, library.name, false)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -327,14 +336,14 @@ fun LibraryScreen(state: HomeState, api: JellyfinApi, onLibrary: (String, String
 
 @Composable
 private fun CollectionRow(name: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Row(Modifier.padding(horizontal = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).clickable(onClick = onClick).padding(20.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        Icon(icon, null, Modifier.size(30.dp), tint = Accent)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text(description, fontSize = 12.sp, color = Muted)
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(PagePadding),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Icon(icon, null, Modifier.size(24.dp), tint = Muted)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(name, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (description != name) Text(description, fontSize = 12.sp, color = Muted)
         }
-        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(18.dp), tint = Muted)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = Muted)
     }
 }
 
@@ -348,29 +357,33 @@ fun BrowserScreen(
     onMore: () -> Unit,
     onSort: (String, Boolean) -> Unit,
 ) {
+    var showSortMenu by remember { mutableStateOf(false) }
+    val sortOptions = listOf("SortName" to "名称", "DateCreated" to "最近添加", "ProductionYear" to "年份")
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(title, if (state.loading && state.items.isEmpty()) "正在读取媒体库" else "${state.total} 部影片", onBack)
-        LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("SortName" to "名称", "DateCreated" to "最近添加", "ProductionYear" to "年份"), key = { it.first }) { (value, label) ->
-                val selected = state.sort == value
-                FilterChip(
-                    selected = selected,
-                    onClick = {
-                        val nextAscending = if (selected) !state.ascending else defaultSortAscending(value)
-                        onSort(value, nextAscending)
-                    },
-                    label = { Text(label, fontSize = 12.sp) },
-                )
+        Row(Modifier.fillMaxWidth().padding(horizontal = PagePadding), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                TextButton(onClick = { showSortMenu = true }, colors = ButtonDefaults.textButtonColors(contentColor = Muted)) {
+                    Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(sortOptions.firstOrNull { it.first == state.sort }?.second ?: "排序", fontSize = 13.sp)
+                    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
+                }
+                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                    sortOptions.forEach { (value, label) ->
+                        DropdownMenuItem(text = { Text(label) },
+                            trailingIcon = { if (state.sort == value) Icon(Icons.Rounded.Check, null, tint = Accent) },
+                            onClick = {
+                                showSortMenu = false
+                                onSort(value, if (state.sort == value) state.ascending else defaultSortAscending(value))
+                            })
+                    }
+                }
             }
-            item(key = "sort_order") {
-                val directionLabel = if (state.ascending) "升序" else "降序"
-                val directionIcon = if (state.ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward
-                FilterChip(
-                    selected = false,
-                    onClick = { onSort(state.sort, !state.ascending) },
-                    leadingIcon = { Icon(directionIcon, directionLabel, Modifier.size(16.dp)) },
-                    label = { Text(directionLabel, fontSize = 12.sp) },
-                )
+            TextButton(onClick = { onSort(state.sort, !state.ascending) }, colors = ButtonDefaults.textButtonColors(contentColor = Muted)) {
+                Icon(if (state.ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (state.ascending) "升序" else "降序", fontSize = 12.sp)
             }
         }
         Box(Modifier.weight(1f)) {
@@ -387,12 +400,11 @@ fun BrowserScreen(
 @Composable
 fun SearchScreen(state: SearchState, api: JellyfinApi, onSearch: (String) -> Unit, onItem: (LibraryItem) -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("搜索", "找到你想看的故事")
-        OutlinedTextField(state.query, onSearch, Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        ScreenHeader("搜索")
+        OutlinedTextField(state.query, onSearch, Modifier.fillMaxWidth().padding(horizontal = PagePadding, vertical = 12.dp),
             placeholder = { Text("搜索电影、剧集") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = { if (state.query.isNotEmpty()) IconButton(onClick = { onSearch("") }) { Icon(Icons.Rounded.Close, "清空搜索") } },
             singleLine = true, shape = RoundedCornerShape(14.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
-        Spacer(Modifier.height(12.dp))
         Box(Modifier.weight(1f)) {
             when {
                 state.query.isBlank() -> EmptyState("好故事，随时找到", "输入片名或剧名，搜索你的 Jellyfin 媒体库。")
@@ -417,9 +429,9 @@ private fun MediaGrid(
             info.visibleItemsInfo.lastOrNull()?.index?.let { it >= info.totalItemsCount - 8 } ?: false
         }.distinctUntilChanged().collect { nearEnd -> if (nearEnd) onMore() }
     }
-    LazyVerticalGrid(columns = GridCells.Adaptive(128.dp), state = grid, modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    LazyVerticalGrid(columns = GridCells.Adaptive(104.dp), state = grid, modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = PagePadding, end = PagePadding, top = 12.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         gridItems(items, key = { it.id }) { item -> MediaCard(item, api) { onItem(item) } }
         if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Loading() }
         if (error != null) item(span = { GridItemSpan(maxLineSpan) }) { EmptyState("无法加载更多影片", error, retry = onMore) }

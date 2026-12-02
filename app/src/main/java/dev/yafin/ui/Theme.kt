@@ -15,6 +15,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 enum class ThemeMode(val id: String, val label: String) {
@@ -108,10 +111,16 @@ private fun buildThemeSpec(
         background = lightInk,
         surface = lightInk,
         surfaceVariant = lightPanel,
+        surfaceContainerLowest = lightPanel,
+        surfaceContainerLow = lightPanel,
+        surfaceContainer = lightPanel,
+        surfaceContainerHigh = lightPanel,
+        surfaceContainerHighest = Color(0xFFEFF1F4),
         onBackground = lightOnSurface,
         onSurface = lightOnSurface,
         onSurfaceVariant = lightMuted,
         outline = lightDivider,
+        outlineVariant = lightDivider,
         error = Color(0xFFBA1A1A),
     )
     val darkColors = darkColorScheme(
@@ -123,10 +132,16 @@ private fun buildThemeSpec(
         background = darkInk,
         surface = darkInk,
         surfaceVariant = darkPanel,
+        surfaceContainerLowest = darkInk,
+        surfaceContainerLow = darkPanel,
+        surfaceContainer = darkPanel,
+        surfaceContainerHigh = Color(0xFF252930),
+        surfaceContainerHighest = Color(0xFF30343B),
         onBackground = Color(0xFFF4F5F7),
         onSurface = Color(0xFFF4F5F7),
         onSurfaceVariant = darkMuted,
         outline = darkDivider,
+        outlineVariant = darkDivider,
         error = Color(0xFFFFB4AB),
     )
     return ThemeColorSpec(lightPalette, darkPalette, lightColors, darkColors)
@@ -141,11 +156,11 @@ enum class ThemeColor(
         id = "green",
         label = "森绿",
         spec = buildThemeSpec(
-            lightInk = Color(0xFFF6F8F4),
-            lightPanel = Color(0xFFECF1E8),
+            lightInk = Color(0xFFF7F8FA),
+            lightPanel = Color.White,
             lightAccent = Color(0xFF2E6B1E),
-            lightMuted = Color(0xFF5A6457),
-            lightDivider = Color(0xFFD5DDD0),
+            lightMuted = Color(0xFF68707C),
+            lightDivider = Color(0xFFE2E5EA),
             lightLoginGlow = Color(0xFFDDF2C9),
             lightArtworkGradient = listOf(Color(0xFFDCE7D6), Color(0xFFECF1E8), Color(0xFFD8E2E8)),
             lightPrimaryContainer = Color(0xFFD4F2B5),
@@ -153,7 +168,7 @@ enum class ThemeColor(
             lightSecondary = Color(0xFF4C6345),
             lightSecondaryContainer = Color(0xFFD8E8D0),
             lightOnSecondaryContainer = Color(0xFF172813),
-            lightOnSurface = Color(0xFF161A14),
+            lightOnSurface = Color(0xFF1B2028),
             darkAccent = Color(0xFFB6EE80),
             darkLoginGlow = Color(0xFF253125),
             darkArtworkGradient = listOf(Color(0xFF29332D), Color(0xFF1B1E24), Color(0xFF222935)),
@@ -166,11 +181,11 @@ enum class ThemeColor(
         id = "blue",
         label = "海蓝",
         spec = buildThemeSpec(
-            lightInk = Color(0xFFF4F7FA),
-            lightPanel = Color(0xFFE8EFF6),
+            lightInk = Color(0xFFF7F8FA),
+            lightPanel = Color.White,
             lightAccent = Color(0xFF1D5FA7),
-            lightMuted = Color(0xFF556170),
-            lightDivider = Color(0xFFD0DAE6),
+            lightMuted = Color(0xFF68707C),
+            lightDivider = Color(0xFFE2E5EA),
             lightLoginGlow = Color(0xFFCEE5FF),
             lightArtworkGradient = listOf(Color(0xFFD6E3F0), Color(0xFFE8EFF6), Color(0xFFDCE4EE)),
             lightPrimaryContainer = Color(0xFFD2E7FF),
@@ -178,7 +193,7 @@ enum class ThemeColor(
             lightSecondary = Color(0xFF485E78),
             lightSecondaryContainer = Color(0xFFD6E3F2),
             lightOnSecondaryContainer = Color(0xFF122336),
-            lightOnSurface = Color(0xFF13181F),
+            lightOnSurface = Color(0xFF1B2028),
             darkAccent = Color(0xFF8CC8FF),
             darkLoginGlow = Color(0xFF1F2D3D),
             darkArtworkGradient = listOf(Color(0xFF232E3B), Color(0xFF1B1E24), Color(0xFF212835)),
@@ -191,11 +206,11 @@ enum class ThemeColor(
         id = "purple",
         label = "暮紫",
         spec = buildThemeSpec(
-            lightInk = Color(0xFFF7F5FA),
-            lightPanel = Color(0xFFEEEAF6),
+            lightInk = Color(0xFFF7F8FA),
+            lightPanel = Color.White,
             lightAccent = Color(0xFF6B42B8),
-            lightMuted = Color(0xFF615970),
-            lightDivider = Color(0xFFDAD4E6),
+            lightMuted = Color(0xFF68707C),
+            lightDivider = Color(0xFFE2E5EA),
             lightLoginGlow = Color(0xFFE3D5FF),
             lightArtworkGradient = listOf(Color(0xFFE2DCF0), Color(0xFFEEEAF6), Color(0xFFE4DFEE)),
             lightPrimaryContainer = Color(0xFFE6DAFF),
@@ -203,7 +218,7 @@ enum class ThemeColor(
             lightSecondary = Color(0xFF5E5375),
             lightSecondaryContainer = Color(0xFFE3DCF2),
             lightOnSecondaryContainer = Color(0xFF211836),
-            lightOnSurface = Color(0xFF191521),
+            lightOnSurface = Color(0xFF1B2028),
             darkAccent = Color(0xFFCBB2FF),
             darkLoginGlow = Color(0xFF2C243D),
             darkArtworkGradient = listOf(Color(0xFF2D273B), Color(0xFF1B1E24), Color(0xFF262336)),
@@ -216,11 +231,11 @@ enum class ThemeColor(
         id = "amber",
         label = "琥珀",
         spec = buildThemeSpec(
-            lightInk = Color(0xFFFAF7F2),
-            lightPanel = Color(0xFFF4ECE2),
+            lightInk = Color(0xFFF7F8FA),
+            lightPanel = Color.White,
             lightAccent = Color(0xFFA65208),
-            lightMuted = Color(0xFF6E6154),
-            lightDivider = Color(0xFFE5D9CA),
+            lightMuted = Color(0xFF68707C),
+            lightDivider = Color(0xFFE2E5EA),
             lightLoginGlow = Color(0xFFFFE3BF),
             lightArtworkGradient = listOf(Color(0xFFEFE1D1), Color(0xFFF4ECE2), Color(0xFFECE3D8)),
             lightPrimaryContainer = Color(0xFFFFE2C2),
@@ -228,7 +243,7 @@ enum class ThemeColor(
             lightSecondary = Color(0xFF755A42),
             lightSecondaryContainer = Color(0xFFF0DFCE),
             lightOnSecondaryContainer = Color(0xFF2E1E10),
-            lightOnSurface = Color(0xFF1F1914),
+            lightOnSurface = Color(0xFF1B2028),
             darkAccent = Color(0xFFFFC178),
             darkLoginGlow = Color(0xFF382B1E),
             darkArtworkGradient = listOf(Color(0xFF362B22), Color(0xFF1B1E24), Color(0xFF2C2623)),
@@ -241,11 +256,11 @@ enum class ThemeColor(
         id = "rose",
         label = "绯红",
         spec = buildThemeSpec(
-            lightInk = Color(0xFFFAF5F7),
-            lightPanel = Color(0xFFF5E9ED),
+            lightInk = Color(0xFFF7F8FA),
+            lightPanel = Color.White,
             lightAccent = Color(0xFFBA2D54),
-            lightMuted = Color(0xFF6E5860),
-            lightDivider = Color(0xFFE6D3D9),
+            lightMuted = Color(0xFF68707C),
+            lightDivider = Color(0xFFE2E5EA),
             lightLoginGlow = Color(0xFFFFD6E1),
             lightArtworkGradient = listOf(Color(0xFFF0D8E0), Color(0xFFF5E9ED), Color(0xFFEEDEE4)),
             lightPrimaryContainer = Color(0xFFFFD8E2),
@@ -253,7 +268,7 @@ enum class ThemeColor(
             lightSecondary = Color(0xFF784F5B),
             lightSecondaryContainer = Color(0xFFF2DAE1),
             lightOnSecondaryContainer = Color(0xFF30141D),
-            lightOnSurface = Color(0xFF201518),
+            lightOnSurface = Color(0xFF1B2028),
             darkAccent = Color(0xFFFF9EB5),
             darkLoginGlow = Color(0xFF3B212A),
             darkArtworkGradient = listOf(Color(0xFF38232B), Color(0xFF1B1E24), Color(0xFF2E222B)),
@@ -266,11 +281,11 @@ enum class ThemeColor(
         id = "teal",
         label = "青碧",
         spec = buildThemeSpec(
-            lightInk = Color(0xFFF3F8F8),
-            lightPanel = Color(0xFFE6F1F1),
+            lightInk = Color(0xFFF7F8FA),
+            lightPanel = Color.White,
             lightAccent = Color(0xFF0E7478),
-            lightMuted = Color(0xFF526667),
-            lightDivider = Color(0xFFCEE0E0),
+            lightMuted = Color(0xFF68707C),
+            lightDivider = Color(0xFFE2E5EA),
             lightLoginGlow = Color(0xFFC7F2F0),
             lightArtworkGradient = listOf(Color(0xFFD3E7E7), Color(0xFFE6F1F1), Color(0xFFD8E6EA)),
             lightPrimaryContainer = Color(0xFFC7F2F0),
@@ -278,7 +293,7 @@ enum class ThemeColor(
             lightSecondary = Color(0xFF436667),
             lightSecondaryContainer = Color(0xFFD2E8E8),
             lightOnSecondaryContainer = Color(0xFF10292A),
-            lightOnSurface = Color(0xFF131C1C),
+            lightOnSurface = Color(0xFF1B2028),
             darkAccent = Color(0xFF7BE3E0),
             darkLoginGlow = Color(0xFF1B3233),
             darkArtworkGradient = listOf(Color(0xFF213335), Color(0xFF1B1E24), Color(0xFF202B33)),
@@ -301,6 +316,14 @@ enum class ThemeColor(
 }
 
 private val LocalPalette = staticCompositionLocalOf { ThemeColor.GREEN.palette(isDark = false) }
+
+private val AppTypography = Typography(
+    headlineMedium = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 22.sp),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
+)
 
 val IsDarkTheme: Boolean
     @Composable @ReadOnlyComposable get() = LocalPalette.current.isDark
@@ -358,7 +381,7 @@ fun YafinTheme(
         }
     }
     CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = colorScheme, typography = Typography()) {
+        MaterialTheme(colorScheme = colorScheme, typography = AppTypography) {
             CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = content)
         }
     }

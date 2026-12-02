@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,12 +55,15 @@ import dev.yafin.data.LibraryItem
 import dev.yafin.data.Session
 import java.util.Locale
 
+internal val PagePadding = 20.dp
+internal val ArtworkScrim = Color(0xFF101216)
+
 @Composable
 fun Brand(modifier: Modifier = Modifier, large: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(if (large) 52.dp else 34.dp))
+        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(if (large) 44.dp else 30.dp))
         Spacer(Modifier.width(8.dp))
-        Text("Yafin", fontSize = if (large) 30.sp else 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
+        Text("Yafin", fontSize = if (large) 28.sp else 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp)
     }
 }
 
@@ -81,35 +85,38 @@ fun Artwork(url: String?, session: Session?, modifier: Modifier = Modifier, desc
 
 @Composable
 fun MediaCard(item: LibraryItem, api: JellyfinApi, modifier: Modifier = Modifier, landscape: Boolean = false, onClick: () -> Unit) {
-    Column(modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (landscape) 1.7f else 2f / 3f).clip(RoundedCornerShape(12.dp))) {
             Artwork(api.imageUrl(item, backdrop = landscape), api.session, Modifier.fillMaxSize(), item.displayName)
             if (item.userData.played) Icon(Icons.Rounded.Check, "已看完", Modifier.align(Alignment.TopEnd).padding(7.dp)
                 .clip(RoundedCornerShape(50)).background(Accent).padding(3.dp).size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)
             if (!landscape && item.rating != null) Text(String.format(Locale.US, "%.1f", item.rating), Modifier.align(Alignment.TopStart)
-                .padding(7.dp).clip(RoundedCornerShape(5.dp)).background(Ink.copy(alpha = 0.82f)).padding(horizontal = 5.dp, vertical = 2.dp),
-                color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                .padding(7.dp).clip(RoundedCornerShape(5.dp)).background(ArtworkScrim.copy(alpha = 0.72f)).padding(horizontal = 5.dp, vertical = 2.dp),
+                color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             if (item.resumeMs > 0 && item.durationMs > 0) LinearProgressIndicator(
                 progress = { (item.resumeMs.toFloat() / item.durationMs).coerceIn(0f, 1f) },
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp), color = Accent, trackColor = Divider,
             )
         }
-        Text(item.displayName, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(if (item.isEpisode) item.episodeLabel else listOfNotNull(item.year?.toString(), if (item.isSeries) "剧集" else "电影").joinToString(" · "),
-            color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.displayName, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp,
+                maxLines = if (landscape) 1 else 2, overflow = TextOverflow.Ellipsis)
+            Text(if (item.isEpisode) item.episodeLabel else listOfNotNull(item.year?.toString(), if (item.isSeries) "剧集" else "电影").joinToString(" · "),
+                color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
 @Composable
 fun ScreenHeader(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = if (onBack == null) 24.dp else 12.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = if (onBack == null) PagePadding else 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
             Spacer(Modifier.width(8.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, color = Muted, fontSize = 13.sp)
+            Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()
     }
@@ -132,10 +139,10 @@ fun Loading(modifier: Modifier = Modifier) {
 
 @Composable
 fun PlayButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, modifier = modifier.height(48.dp), enabled = enabled, shape = RoundedCornerShape(12.dp)) {
+    Button(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(12.dp)) {
         Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, fontWeight = FontWeight.SemiBold)
+        Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

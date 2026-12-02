@@ -1,8 +1,20 @@
 # Release 发布版本
 
+## Yafin 0.1.7
+
+2026-12-02，应用 ID `dev.yafin`，`versionCode = 8`。
+
+- [GitHub Release](https://github.com/qy-agent/yafin/releases/tag/v0.1.7)：`yafin-v0.1.7-release.apk` 和 `SHA256SUMS`。
+- 首页、媒体库、详情与设置界面已整理，统一字号、间距和中性色背景；[界面对比](screenshots/ui-comparison.png)使用模拟 Jellyfin 数据。
+- 57 项 Release 单元测试通过，Lint 无错误；R8、APK 签名及 16 KiB ZIP 对齐检查通过。
+- 沿用 v0.1.6 的发布签名，应用 ID 保持一致，版本号递增，支持覆盖升级。
+- Android 8.0 / API 26 及以上，目标 API 35。GitHub Actions 从版本标签构建并生成安装包与校验文件。
+
+## XStream 0.1.0（历史记录）
+
 2026-11-15，XStream 0.1.0，应用 ID `dev.xstrm`。
 
-## 安装包
+### 安装包
 
 - 文件：`artifacts/xstream-release.apk`，2,949,595 字节，约 3 MB。
 - Android 8.0 / API 26 及以上，目标 API 35。
@@ -25,7 +37,7 @@ a637134dc1be66467cd73b4d04c3d4e499a6c37ddea3679121dd84100cc79dcd
 
 此前的 Debug 与此 Release 使用不同签名；如果已安装此前的 Debug，需要先卸载再安装 Release。卸载会清除本机登录状态和设置；Jellyfin 服务器上的媒体与观看记录可重新加载。
 
-## 构建与验证
+### 构建与验证
 
 以下命令执行成功：
 
@@ -39,7 +51,7 @@ Release 的 33 项单元测试全部通过；Lint 为 0 个错误、27 个警告
 
 结构化记录见 [Release 验证数据](release-verification.json)。模拟器详细事件记录位于 `artifacts/android-release-smoke.json`，截图位于 `artifacts/release-previews/`。
 
-## 发布签名的保存与备份
+### 发布签名的保存与备份
 
 本机新生成的发布密钥与密码配置保存在：
 

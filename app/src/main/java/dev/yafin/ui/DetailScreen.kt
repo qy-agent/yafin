@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,17 +33,21 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,7 +71,6 @@ import dev.yafin.data.JellyfinApi
 import dev.yafin.data.LibraryItem
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(
     state: DetailState, api: JellyfinApi,
@@ -86,97 +87,112 @@ fun DetailScreen(
                 ?: state.episodes.firstOrNull { !it.userData.played } ?: state.episodes.firstOrNull() else item
             val overview = remember(item.overview) { Html.fromHtml(item.overview.orEmpty(), Html.FROM_HTML_MODE_LEGACY).toString().trim() }
             var expanded by remember(item.id) { mutableStateOf(false) }
+            var overviewOverflows by remember(overview) { mutableStateOf(false) }
             var showMetadataRefresh by rememberSaveable(item.id) { mutableStateOf(false) }
+            var showActions by rememberSaveable(item.id) { mutableStateOf(false) }
             var episodesAscending by rememberSaveable(item.id) { mutableStateOf(true) }
             val displayedEpisodes = remember(state.episodes, episodesAscending) {
                 if (episodesAscending) state.episodes else state.episodes.asReversed()
             }
+            val actionsEnabled = !state.actionLoading && !state.metadataRefreshLoading
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 item {
-                    Box(Modifier.fillMaxWidth().height(230.dp)) {
-                        Artwork(api.imageUrl(item, backdrop = true, width = 1280), api.session, Modifier.fillMaxSize(), item.displayName)
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.2f), Color.Transparent, Ink))))
-                        IconButton(onClick = onBack, Modifier.align(Alignment.TopStart).padding(12.dp).clip(CircleShape).background(Ink.copy(alpha = 0.65f))) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Box(Modifier.fillMaxWidth().height(180.dp)) {
+                            Artwork(api.imageUrl(item, backdrop = true, width = 1280), api.session, Modifier.fillMaxSize(), item.displayName)
+                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(ArtworkScrim.copy(alpha = 0.15f), Color.Transparent, Ink))))
+                            IconButton(onClick = onBack, Modifier.align(Alignment.TopStart).padding(12.dp).clip(CircleShape).background(ArtworkScrim.copy(alpha = 0.55f))) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = Color.White)
+                            }
+                            Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                                IconButton(onClick = { showActions = true }, Modifier.clip(CircleShape).background(ArtworkScrim.copy(alpha = 0.55f))) {
+                                    Icon(Icons.Rounded.MoreVert, "影片操作", tint = Color.White)
+                                }
+                                DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
+                                    if (playable != null && playable.resumeMs > 0) DropdownMenuItem(
+                                        text = { Text("从头播放") }, leadingIcon = { Icon(Icons.Rounded.Replay, null) },
+                                        onClick = { showActions = false; onPlay(playable, false) },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (item.userData.played) "标记为未看" else "标记看完") },
+                                        leadingIcon = { Icon(if (item.userData.played) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline, null) },
+                                        enabled = actionsEnabled, onClick = { showActions = false; onPlayed() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("刷新元数据") }, leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
+                                        enabled = actionsEnabled, onClick = { showActions = false; showMetadataRefresh = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("重新加载详情") }, leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
+                                        enabled = actionsEnabled, onClick = { showActions = false; onRetry() },
+                                    )
+                                }
+                            }
                         }
-                    }
-                }
-                item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        Artwork(api.imageUrl(item), api.session, Modifier.width(104.dp).height(156.dp).clip(RoundedCornerShape(12.dp)), item.displayName)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(if (item.isEpisode) item.seriesName.orEmpty() else "JELLYFIN", fontSize = 11.sp, color = Accent, letterSpacing = 1.5.sp)
-                            Text(item.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp)
-                            Text(metadata(item), color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
-                            if (item.rating != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Rounded.Star, null, Modifier.size(16.dp), tint = Accent)
-                                Text(String.format(Locale.US, "%.1f", item.rating), color = Accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = PagePadding), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Artwork(api.imageUrl(item), api.session, Modifier.width(80.dp).height(120.dp).clip(RoundedCornerShape(10.dp)), item.displayName)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (item.isEpisode && !item.seriesName.isNullOrBlank()) Text(item.seriesName, fontSize = 12.sp, color = Muted)
+                                Text(item.name, style = MaterialTheme.typography.headlineMedium)
+                                Text(metadata(item), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                if (item.rating != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Icon(Icons.Rounded.Star, null, Modifier.size(14.dp), tint = Accent)
+                                    Text(String.format(Locale.US, "%.1f", item.rating), fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                }
                             }
                         }
                     }
                 }
                 item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = PagePadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             PlayButton(label = when {
                                 playable == null -> if (state.episodesLoading) "正在读取剧集" else "暂无可播放剧集"
                                 item.isSeries -> if (playable.resumeMs > 0) "继续第 ${playable.index ?: 1} 集" else "播放第 ${playable.index ?: 1} 集"
                                 playable.resumeMs > 0 -> "继续观看 · ${formatTime(playable.resumeMs)}"
                                 else -> "播放影片"
                             }, modifier = Modifier.weight(1f), enabled = playable != null) { playable?.let { onPlay(it, true) } }
-                            if (playable != null && playable.resumeMs > 0) OutlinedButton(onClick = { onPlay(playable, false) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(48.dp)) { Text("从头播放", fontSize = 12.sp) }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = onFavorite, enabled = !state.actionLoading && !state.metadataRefreshLoading) {
-                                Icon(if (item.userData.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, Modifier.size(19.dp))
-                                Spacer(Modifier.width(6.dp)); Text(if (item.userData.favorite) "已收藏" else "收藏")
-                            }
-                            TextButton(onClick = onPlayed, enabled = !state.actionLoading && !state.metadataRefreshLoading) {
-                                Icon(if (item.userData.played) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline, null, Modifier.size(19.dp))
-                                Spacer(Modifier.width(6.dp)); Text(if (item.userData.played) "已看完" else "标记看完")
-                            }
-                            TextButton(onClick = { showMetadataRefresh = true }, enabled = !state.actionLoading && !state.metadataRefreshLoading) {
-                                if (state.metadataRefreshLoading) CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp)
-                                else Icon(Icons.Rounded.Refresh, null, Modifier.size(19.dp))
-                                Spacer(Modifier.width(6.dp)); Text(if (state.metadataRefreshLoading) "正在提交" else "刷新元数据")
+                            IconToggleButton(checked = item.userData.favorite, onCheckedChange = { onFavorite() }, enabled = actionsEnabled,
+                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Panel)) {
+                                Icon(if (item.userData.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    if (item.userData.favorite) "取消收藏" else "收藏", tint = if (item.userData.favorite) Accent else Muted)
                             }
                         }
+                        if (state.metadataRefreshLoading) Text("正在提交刷新请求…", color = Muted, fontSize = 12.sp)
                         if (state.metadataRefreshError != null) Text(state.metadataRefreshError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         if (state.metadataRefreshSubmitted) {
                             Text("刷新请求已提交，Jellyfin 正在后台处理。完成后可重新加载详情查看结果。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
                             TextButton(onClick = onRetry, enabled = !state.actionLoading && !state.metadataRefreshLoading) { Text("重新加载详情") }
                         }
-                        if (item.genres.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item.genres.forEach { genre -> Text(genre, Modifier.clip(RoundedCornerShape(6.dp)).background(Panel).padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 11.sp, color = Muted) }
-                        }
+                        if (item.genres.isNotEmpty()) Text(item.genres.joinToString(" · "), color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (overview.isNotEmpty()) item {
-                    Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("故事简介", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text(overview, color = Muted, fontSize = 14.sp, lineHeight = 24.sp, maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis)
-                        if (overview.length > 150) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起" else "展开简介", fontSize = 12.sp) }
+                    Column(Modifier.padding(horizontal = PagePadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("故事简介", style = MaterialTheme.typography.titleMedium)
+                        Text(overview, color = Muted, fontSize = 14.sp, lineHeight = 24.sp, maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { if (!expanded) overviewOverflows = it.hasVisualOverflow })
+                        if (overviewOverflows || expanded) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起" else "展开简介", fontSize = 12.sp) }
                     }
                 }
                 if (item.isSeries) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                                Modifier.fillMaxWidth().padding(horizontal = PagePadding),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("剧集", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("剧集", style = MaterialTheme.typography.titleMedium)
                                 val orderLabel = if (episodesAscending) "正序" else "倒序"
                                 val orderIcon = if (episodesAscending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward
-                                FilterChip(
-                                    selected = !episodesAscending,
-                                    onClick = { episodesAscending = !episodesAscending },
-                                    leadingIcon = { Icon(orderIcon, orderLabel, Modifier.size(16.dp)) },
-                                    label = { Text(orderLabel, fontSize = 12.sp) },
-                                )
+                                TextButton(onClick = { episodesAscending = !episodesAscending }, colors = ButtonDefaults.textButtonColors(contentColor = Muted)) {
+                                    Icon(orderIcon, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(orderLabel, fontSize = 12.sp)
+                                }
                             }
-                            LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = PagePadding), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(state.seasons, key = { it.id }) { season -> FilterChip(selected = state.selectedSeason == season.id, onClick = { onSeason(season.id) }, label = { Text(season.name) }) }
                             }
                         }
@@ -189,11 +205,11 @@ fun DetailScreen(
                 val actors = item.people.filter { it.type == "Actor" }
                 if (actors.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text("演员", Modifier.padding(horizontal = 24.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Text("演员", Modifier.padding(horizontal = PagePadding), style = MaterialTheme.typography.titleMedium)
+                        LazyRow(contentPadding = PaddingValues(horizontal = PagePadding), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             items(actors, key = { "${it.id}:${it.name}:${it.role}" }) { actor ->
                                 Column(Modifier.width(86.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Artwork(api.personImageUrl(actor), api.session, Modifier.size(76.dp).clip(CircleShape), actor.name)
+                                    Artwork(api.personImageUrl(actor), api.session, Modifier.size(64.dp).clip(CircleShape), actor.name)
                                     Text(actor.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (!actor.role.isNullOrBlank()) Text(actor.role, fontSize = 11.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -206,7 +222,7 @@ fun DetailScreen(
                     val video = source.streams.firstOrNull { it.type == "Video" }
                     val audio = source.streams.firstOrNull { it.type == "Audio" }
                     val info = listOfNotNull(video?.height?.let { "${it}p" }, source.container?.uppercase(), video?.codec?.uppercase(), audio?.codec?.uppercase()).joinToString(" · ")
-                    if (info.isNotEmpty()) Text(info, Modifier.padding(horizontal = 24.dp), fontSize = 12.sp, color = Muted)
+                    if (info.isNotEmpty()) Text(info, Modifier.padding(horizontal = PagePadding), fontSize = 12.sp, color = Muted)
                 }
             }
             if (showMetadataRefresh) MetadataRefreshDialog(item.name,
@@ -259,7 +275,7 @@ private fun MetadataRefreshDialog(title: String, onDismiss: () -> Unit, onSubmit
 
 @Composable
 private fun EpisodeRow(episode: LibraryItem, api: JellyfinApi, onClick: () -> Unit) {
-    Row(Modifier.padding(horizontal = 24.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).clickable(onClick = onClick).padding(12.dp),
+    Row(Modifier.padding(horizontal = PagePadding).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Artwork(api.imageUrl(episode, backdrop = true, width = 320), api.session, Modifier.width(106.dp).height(62.dp).clip(RoundedCornerShape(8.dp)), episode.name)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
