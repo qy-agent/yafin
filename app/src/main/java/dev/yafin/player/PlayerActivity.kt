@@ -1,6 +1,7 @@
 package dev.yafin.player
 
 import android.app.PictureInPictureParams
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -30,6 +31,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.PlayerView
@@ -41,13 +43,16 @@ import dev.yafin.data.ApiException
 import dev.yafin.data.JellyfinApi
 import dev.yafin.data.LibraryItem
 import dev.yafin.data.MediaSource
+import dev.yafin.data.PlaybackMode
 import dev.yafin.ui.ThemeColor
 import dev.yafin.ui.ThemeMode
 import dev.yafin.ui.YafinTheme
 import dev.yafin.ui.userMessage
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -64,8 +69,12 @@ class PlayerActivity : ComponentActivity() {
     private var mediaSession: MediaSession? = null
     private var reporter: PlaybackReporter? = null
     private var preparation: Job? = null
+    private var preparer: PlaybackPreparer? = null
+    private var streamSession: PlaybackStreamSession? = null
     private var ticker: Job? = null
-    private var autoFallbackTried = false
+    private val attemptedModes = mutableSetOf<PlaybackMode>()
+    private var currentMode = PlaybackMode.DIRECT
+    private var cacheSessionId = UUID.randomUUID().toString()
     private var audioIndex: Int? = null
     private var subtitleIndex: Int? = null
     @Volatile private var displayCapabilities = DisplayColorCapabilities()
@@ -84,6 +93,7 @@ class PlayerActivity : ComponentActivity() {
         }
         itemId = intent.getStringExtra("item_id").orEmpty()
         strmContent = intent.getStringExtra("strm")
+        savedInstanceState?.getString("cache_session_id")?.let { cacheSessionId = it }
         displayCapabilities = DisplayColorCapabilities.detect(this)
         state = state.copy(
             title = intent.getStringExtra("title") ?: "视频播放",
@@ -100,8 +110,12 @@ class PlayerActivity : ComponentActivity() {
             ) {
                 PlayerScreen(player, state, plan,
                     onBack = { finish() }, onSeek = ::seek,
-                    onRetry = { load(forceTranscode = plan?.method == PlayMethod.TRANSCODE || graph.preferences.state.value.forceTranscode, position = state.position) },
-                    onTranscode = { autoFallbackTried = true; load(forceTranscode = true, position = state.position) },
+                    onRetry = {
+                        streamSession?.invalidate()
+                        attemptedModes.clear()
+                        load(mode = currentMode, position = state.position)
+                    },
+                    onTranscode = { load(mode = PlaybackMode.TRANSCODE, position = state.position) },
                     onPip = ::enterPip,
                     onSpeed = { speed -> player?.setPlaybackSpeed(speed); graph.preferences.update { it.copy(speed = speed) }; state = state.copy(speed = speed) },
                     onHdrMode = { mode ->
@@ -109,7 +123,7 @@ class PlayerActivity : ComponentActivity() {
                             graph.preferences.update { it.copy(hdrMode = mode.id) }
                             state = state.copy(hdrMode = mode)
                             val target = player?.currentPosition?.coerceAtLeast(0) ?: state.position
-                            load(forceTranscode = plan?.method == PlayMethod.TRANSCODE || graph.preferences.state.value.forceTranscode, position = target)
+                            load(mode = currentMode, position = target)
                         }
                     },
                     onPlayerView = { view ->
@@ -118,7 +132,16 @@ class PlayerActivity : ComponentActivity() {
                     },
                     onServerTrack = { type, index ->
                         if (type == C.TRACK_TYPE_AUDIO) audioIndex = index else subtitleIndex = index
-                        load(forceTranscode = true, position = state.position)
+                        val selected = plan?.source?.streams?.firstOrNull { it.index == index && it.type == "Subtitle" }
+                        val bitmap = selected != null && !selected.isText && selected.codec?.lowercase() !in setOf("srt", "subrip", "vtt", "webvtt", "ass", "ssa")
+                        val mode = when {
+                            graph.preferences.state.value.forceTranscode -> PlaybackMode.TRANSCODE
+                            type == C.TRACK_TYPE_AUDIO -> currentMode.transcodeAudio()
+                            bitmap -> currentMode.transcodeVideo()
+                            else -> currentMode
+                        }
+                        attemptedModes.clear()
+                        load(mode = mode, position = state.position)
                     },
                 )
             }
@@ -126,13 +149,19 @@ class PlayerActivity : ComponentActivity() {
         load(position = savedInstanceState?.getLong("position"))
     }
 
-    private fun load(forceTranscode: Boolean = graph.preferences.state.value.forceTranscode, position: Long? = null) {
+    private fun load(mode: PlaybackMode = if (graph.preferences.state.value.forceTranscode) PlaybackMode.TRANSCODE else PlaybackMode.DIRECT, position: Long? = null) {
         preparation?.cancel()
         disposePlayer()
         val preferences = graph.preferences.state.value
+        currentMode = if (strmContent != null) PlaybackMode.DIRECT else mode
+        attemptedModes.add(currentMode)
         state = state.copy(loading = true, buffering = false, playing = false, error = null,
-            message = if (forceTranscode && strmContent == null) "正在准备服务器转码" else "正在解析播放地址", speed = preferences.speed,
-            canTranscode = api != null && !forceTranscode)
+            message = when (currentMode) {
+                PlaybackMode.DIRECT -> "正在解析播放地址"
+                PlaybackMode.SERVER -> "正在准备服务器播放"
+                else -> "正在准备服务器转码"
+            }, speed = preferences.speed,
+            canTranscode = api != null && currentMode != PlaybackMode.TRANSCODE)
         preparation = lifecycleScope.launch {
             try {
                 val local = strmContent
@@ -147,17 +176,18 @@ class PlayerActivity : ComponentActivity() {
                 } else {
                     if (activeApi == null) throw ApiException("请先连接 Jellyfin 再播放媒体库影片")
                     if (itemId.isBlank()) throw ApiException("没有收到影片信息，请返回媒体库重新打开")
-                    val details = activeApi.item(itemId)
+                    val requestedSubtitle = subtitleIndex ?: if (preferences.subtitleLanguage == "off") -1 else null
+                    val loader = preparer ?: PlaybackPreparer(activeApi, itemId).also { preparer = it }
+                    val prepared = loader.prepare(mode, preferences.maxBitrate, audioIndex, requestedSubtitle, plan?.source?.id)
+                    val details = prepared.item
                     item = details
                     target = position ?: if (intent.getBooleanExtra("resume", true)) details.resumeMs else 0L
                     state = state.copy(title = if (details.isEpisode) "${details.seriesName ?: details.name} · ${details.episodeLabel}" else details.name, duration = details.durationMs)
-                    val requestedSubtitle = subtitleIndex ?: if (preferences.subtitleLanguage == "off") -1 else null
-                    val info = activeApi.playbackInfo(itemId, forceTranscode, preferences.maxBitrate, audioIndex, requestedSubtitle, plan?.source?.id)
-                    resolved = PlaybackResolver.resolve(activeApi, itemId, info, forceTranscode, plan?.source?.id)
+                    resolved = prepared.plan
                 }
                 ensureActive()
                 plan = resolved
-                startPlayer(resolved, target, forceTranscode)
+                startPlayer(resolved, target)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 state = state.copy(loading = false, buffering = false, error = userMessage(error))
@@ -165,14 +195,17 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun startPlayer(resolved: PlaybackPlan, position: Long, forcedTranscode: Boolean) {
+    private suspend fun startPlayer(resolved: PlaybackPlan, position: Long) {
         val session = api?.session
-        val streamClient = graph.client.newBuilder()
-            .readTimeout(30, TimeUnit.SECONDS)
-            .addNetworkInterceptor(PlaybackHeadersInterceptor(session?.serverUrl?.toHttpUrl(), session?.authorization(), resolved.url, resolved.headers))
-            .build()
-        val http = OkHttpDataSource.Factory(streamClient).setUserAgent("Yafin/0.1.7")
-        val mimeType = StreamTypeDetector.detect(resolved.url, resolved.source.container, streamClient)
+        val network = streamSession?.takeIf { it.matches(resolved.url, resolved.headers) }
+            ?: PlaybackStreamSession(graph.client, resolved.url, resolved.headers, session?.serverUrl?.toHttpUrl(), session?.authorization()).also { streamSession = it }
+        val mimeType = network.mimeType(resolved.source.container)
+        val http = OkHttpDataSource.Factory(network.client).setUserAgent(PlaybackStreamSession.USER_AGENT)
+        val upstream = DefaultDataSource.Factory(this, http)
+        val dataSources = if (mimeType == null && resolved.method == PlayMethod.DIRECT) {
+            graph.playbackCache.dataSourceFactory(upstream, PlaybackCache.scope(session, resolved.url, resolved.headers, resolved.source.id, cacheSessionId))
+        } else upstream
+        currentCoroutineContext().ensureActive()
         displayCapabilities = DisplayColorCapabilities.detect(this)
         state = state.copy(
             hdrMode = HdrMode.fromId(graph.preferences.state.value.hdrMode),
@@ -189,7 +222,10 @@ class PlayerActivity : ComponentActivity() {
             },
         ).setEnableDecoderFallback(true)
         val exo = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
+            .setLoadControl(DefaultLoadControl.Builder().setBackBuffer(
+                PlaybackBufferPolicy.backBufferMs(resolved.source.bitrate, getSystemService(ActivityManager::class.java)?.memoryClass ?: 128), false,
+            ).build())
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).build()
@@ -253,14 +289,15 @@ class PlayerActivity : ComponentActivity() {
                 state = state.copy(revision = state.revision + 1)
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (this@PlayerActivity.player !== exo) return
                 reporter?.progress(exo.currentPosition, !exo.isPlaying, exo.isCurrentMediaItemSeekable)
             }
             override fun onPlayerError(error: PlaybackException) {
                 if (this@PlayerActivity.player !== exo) return
-                if (api != null && !forcedTranscode && !autoFallbackTried) {
-                    autoFallbackTried = true
+                val fallback = PlaybackFallbackPolicy.next(resolved.mode, error)
+                if (api != null && fallback != null && fallback !in attemptedModes) {
                     val target = exo.currentPosition.coerceAtLeast(state.position)
-                    lifecycleScope.launch { load(forceTranscode = true, position = target) }
+                    lifecycleScope.launch { if (this@PlayerActivity.player === exo) load(mode = fallback, position = target) }
                 } else {
                     setKeepScreenOn(false)
                     state = state.copy(loading = false, buffering = false, playing = false, error = playbackError(error))
@@ -268,7 +305,7 @@ class PlayerActivity : ComponentActivity() {
             }
         })
         state = state.copy(loading = false, buffering = true, position = position, method = (if (resolved.isStrm) "STRM · " else "") + resolved.method.label,
-            canTranscode = api != null && !forcedTranscode, pipSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE), error = null)
+            canTranscode = api != null && resolved.mode != PlaybackMode.TRANSCODE, pipSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE), error = null)
         exo.setMediaItem(media.build(), position.coerceAtLeast(0))
         exo.prepare()
         exo.playWhenReady = true
@@ -383,6 +420,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("position", player?.currentPosition ?: state.position)
+        outState.putString("cache_session_id", cacheSessionId)
         super.onSaveInstanceState(outState)
     }
 

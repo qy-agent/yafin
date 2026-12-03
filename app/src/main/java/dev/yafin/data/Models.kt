@@ -13,7 +13,7 @@ data class Session(
     val serverName: String = "Jellyfin",
 ) {
     fun authorization(): String = "MediaBrowser Client=\"Yafin\", Device=\"Android\", " +
-        "DeviceId=\"$deviceId\", Version=\"0.1.7\", Token=\"$accessToken\""
+        "DeviceId=\"$deviceId\", Version=\"0.1.8\", Token=\"$accessToken\""
 }
 
 @Serializable
@@ -105,6 +105,7 @@ data class MediaSource(
     @SerialName("Path") val path: String? = null,
     @SerialName("Protocol") val protocol: String? = null,
     @SerialName("Container") val container: String? = null,
+    @SerialName("Bitrate") val bitrate: Long? = null,
     @SerialName("Name") val name: String? = null,
     @SerialName("IsRemote") val isRemote: Boolean = false,
     @SerialName("SupportsDirectPlay") val supportsDirectPlay: Boolean = false,

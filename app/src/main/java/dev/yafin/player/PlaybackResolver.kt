@@ -5,6 +5,7 @@ import dev.yafin.data.JellyfinApi
 import dev.yafin.data.MediaSource
 import dev.yafin.data.MediaStream
 import dev.yafin.data.PlaybackInfo
+import dev.yafin.data.PlaybackMode
 import dev.yafin.data.sameOrigin
 import dev.yafin.data.serverMediaUrl
 import okhttp3.HttpUrl
@@ -24,27 +25,28 @@ data class PlaybackPlan(
     val playSessionId: String,
     val subtitles: List<SubtitleSource> = emptyList(),
     val isStrm: Boolean = false,
+    val mode: PlaybackMode = PlaybackMode.DIRECT,
 )
 
 data class SubtitleSource(val url: HttpUrl, val stream: MediaStream, val mimeType: String)
 
 object PlaybackResolver {
-    fun resolve(api: JellyfinApi, itemId: String, info: PlaybackInfo, forceTranscode: Boolean = false, sourceId: String? = null): PlaybackPlan {
+    fun resolve(api: JellyfinApi, itemId: String, info: PlaybackInfo, mode: PlaybackMode = PlaybackMode.DIRECT, sourceId: String? = null): PlaybackPlan {
         if (!info.errorCode.isNullOrBlank()) throw ApiException("Jellyfin 无法播放该资源，请检查播放权限和媒体源")
         val source = info.sources.firstOrNull { it.id == sourceId } ?: info.sources.firstOrNull()
             ?: throw ApiException("该影片没有可播放的媒体源，请在 Jellyfin 中检查 STRM 地址或视频文件")
         val path = source.path.orEmpty()
         val remotePath = path.startsWith("https://", true) || path.startsWith("http://", true)
-        val remote = if (remotePath && !forceTranscode) StrmParser.parse(path, source.requiredHeaders) else null
+        val remote = if (remotePath && mode.allowRemote) StrmParser.parse(path, source.requiredHeaders) else null
         val isStrm = remotePath || path.endsWith(".strm", true)
         val method: PlayMethod
         val url: HttpUrl
         val headers: Map<String, String>
         when {
-            !forceTranscode && remote != null -> {
+            remote != null -> {
                 method = PlayMethod.DIRECT; url = remote.url; headers = remote.headers
             }
-            !forceTranscode && source.supportsDirectPlay -> {
+            mode.enableDirectPlay && source.supportsDirectPlay -> {
                 method = PlayMethod.DIRECT
                 url = api.url("Videos/$itemId/stream", mapOf(
                     "Static" to "true", "MediaSourceId" to source.id,
@@ -52,7 +54,7 @@ object PlaybackResolver {
                 ))
                 headers = emptyMap()
             }
-            !forceTranscode && source.supportsDirectStream && !source.directStreamUrl.isNullOrBlank() -> {
+            mode.enableDirectStream && source.supportsDirectStream && !source.directStreamUrl.isNullOrBlank() -> {
                 method = PlayMethod.REMUX; url = serverMediaUrl(api.session.serverUrl, source.directStreamUrl); headers = emptyMap()
             }
             !source.transcodingUrl.isNullOrBlank() -> {
@@ -70,7 +72,7 @@ object PlaybackResolver {
                 val mime = when (extension) { "ass", "ssa" -> "text/x-ssa"; "srt" -> "application/x-subrip"; else -> "text/vtt" }
                 SubtitleSource(subtitleUrl, stream, mime)
             }
-        return PlaybackPlan(url, headers, method, source, info.playSessionId, subtitles, isStrm)
+        return PlaybackPlan(url, headers, method, source, info.playSessionId, subtitles, isStrm, mode)
     }
 }
 

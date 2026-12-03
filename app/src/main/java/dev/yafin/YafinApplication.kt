@@ -6,6 +6,7 @@ import dev.yafin.data.JellyfinApi
 import dev.yafin.data.PreferencesStore
 import dev.yafin.data.Session
 import dev.yafin.data.SessionStore
+import dev.yafin.player.PlaybackCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +25,7 @@ class AppGraph(context: Context) {
     val sessionStore = SessionStore(context)
     val preferences = PreferencesStore(context)
     val client = JellyfinApi.httpClient()
+    val playbackCache = PlaybackCache(context)
     private val current = MutableStateFlow(sessionStore.load())
     val session = current.asStateFlow()
 

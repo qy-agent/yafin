@@ -3,6 +3,7 @@ package dev.yafin.data
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
@@ -78,17 +79,41 @@ class JellyfinApiTest {
 
     @Test fun `transcoding negotiation requests compatible HLS and selected server tracks`() = runBlocking {
         respond("""{"MediaSources":[],"PlaySessionId":"play"}""")
-        api.playbackInfo("movie", forceTranscode = true, maxBitrate = 40_000_000, audioIndex = 2, subtitleIndex = 5)
+        api.playbackInfo("movie", mode = PlaybackMode.TRANSCODE, maxBitrate = 40_000_000, audioIndex = 2, subtitleIndex = 5)
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
         assertEquals("false", body["EnableDirectPlay"]?.jsonPrimitive?.content)
         assertEquals("false", body["AllowAudioStreamCopy"]?.jsonPrimitive?.content)
+        assertEquals("false", body["AllowVideoStreamCopy"]?.jsonPrimitive?.content)
         assertEquals("40000000", body["MaxStreamingBitrate"]?.jsonPrimitive?.content)
         assertEquals("2", body["AudioStreamIndex"]?.jsonPrimitive?.content)
         assertEquals("5", body["SubtitleStreamIndex"]?.jsonPrimitive?.content)
         assertEquals("0", body["StartTimeTicks"]?.jsonPrimitive?.content)
         assertTrue(body["DeviceProfile"].toString().contains("hls"))
+    }
+
+    @Test fun `audio fallback allows compatible video copy and retains the selected source`() = runBlocking {
+        respond("""{"MediaSources":[],"PlaySessionId":"play"}""")
+        api.playbackInfo("movie", PlaybackMode.AUDIO_TRANSCODE, audioIndex = 4, mediaSourceId = "version2")
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("false", body["EnableDirectPlay"]?.jsonPrimitive?.content)
+        assertEquals("true", body["EnableDirectStream"]?.jsonPrimitive?.content)
+        assertEquals("true", body["AllowVideoStreamCopy"]?.jsonPrimitive?.content)
+        assertEquals("false", body["AllowAudioStreamCopy"]?.jsonPrimitive?.content)
+        assertEquals("version2", body["MediaSourceId"]?.jsonPrimitive?.content)
+        assertEquals("4", body["AudioStreamIndex"]?.jsonPrimitive?.content)
+        assertEquals("h264,hevc", body["DeviceProfile"]?.jsonObject?.get("TranscodingProfiles")?.jsonArray?.first()?.jsonObject?.get("VideoCodec")?.jsonPrimitive?.content)
+    }
+
+    @Test fun `video fallback retains compatible audio and requests H264 output`() = runBlocking {
+        respond("""{"MediaSources":[],"PlaySessionId":"play"}""")
+        api.playbackInfo("movie", PlaybackMode.VIDEO_TRANSCODE)
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("false", body["EnableDirectStream"]?.jsonPrimitive?.content)
+        assertEquals("false", body["AllowVideoStreamCopy"]?.jsonPrimitive?.content)
+        assertEquals("true", body["AllowAudioStreamCopy"]?.jsonPrimitive?.content)
+        assertEquals("h264", body["DeviceProfile"]?.jsonObject?.get("TranscodingProfiles")?.jsonArray?.first()?.jsonObject?.get("VideoCodec")?.jsonPrimitive?.content)
     }
 
     @Test fun `playback reporting uses Jellyfin ticks instead of milliseconds`() = runBlocking {

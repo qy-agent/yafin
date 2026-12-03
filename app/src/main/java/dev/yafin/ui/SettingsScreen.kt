@@ -133,7 +133,7 @@ fun SettingsScreen(session: Session, preferences: PlayerPreferences, update: ((P
                 }
             }
             item {
-                Text("Yafin · 0.1.7", Modifier.fillMaxWidth().padding(horizontal = PagePadding), fontSize = 12.sp, color = Muted)
+                Text("Yafin · 0.1.8", Modifier.fillMaxWidth().padding(horizontal = PagePadding), fontSize = 12.sp, color = Muted)
             }
         }
     }

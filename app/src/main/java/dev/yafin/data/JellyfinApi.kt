@@ -190,7 +190,7 @@ class JellyfinApi(val session: Session, private val client: OkHttpClient = httpC
 
     suspend fun playbackInfo(
         id: String,
-        forceTranscode: Boolean = false,
+        mode: PlaybackMode = PlaybackMode.DIRECT,
         maxBitrate: Int = 80_000_000,
         audioIndex: Int? = null,
         subtitleIndex: Int? = null,
@@ -203,15 +203,15 @@ class JellyfinApi(val session: Session, private val client: OkHttpClient = httpC
             // A zero based VOD timeline lets ExoPlayer seek and report absolute positions.
             put("StartTimeTicks", 0)
             put("MaxStreamingBitrate", maxBitrate)
-            put("EnableDirectPlay", !forceTranscode)
-            put("EnableDirectStream", !forceTranscode)
+            put("EnableDirectPlay", mode.enableDirectPlay)
+            put("EnableDirectStream", mode.enableDirectStream)
             put("EnableTranscoding", true)
-            put("AllowVideoStreamCopy", !forceTranscode)
-            put("AllowAudioStreamCopy", !forceTranscode)
+            put("AllowVideoStreamCopy", mode.copyVideo)
+            put("AllowAudioStreamCopy", mode.copyAudio)
             audioIndex?.let { put("AudioStreamIndex", it) }
             subtitleIndex?.let { put("SubtitleStreamIndex", it) }
             mediaSourceId?.let { put("MediaSourceId", it) }
-            put("DeviceProfile", deviceProfile())
+            put("DeviceProfile", deviceProfile(mode))
         }
         return request("Items/$id/PlaybackInfo", "POST", body = body)
     }
@@ -301,7 +301,7 @@ class JellyfinApi(val session: Session, private val client: OkHttpClient = httpC
             return temporary.copy(userId = result.user.id, userName = result.user.name, accessToken = result.token, serverName = info?.serverName ?: "Jellyfin")
         }
 
-        private fun deviceProfile(): JsonElement = buildJsonObject {
+        private fun deviceProfile(mode: PlaybackMode): JsonElement = buildJsonObject {
             put("Name", "Yafin Android")
             put("MaxStreamingBitrate", 120_000_000)
             putJsonArray("DirectPlayProfiles") {
@@ -315,7 +315,7 @@ class JellyfinApi(val session: Session, private val client: OkHttpClient = httpC
             putJsonArray("TranscodingProfiles") {
                 add(buildJsonObject {
                     put("Container", "ts"); put("Type", "Video"); put("Protocol", "hls")
-                    put("Context", "Streaming"); put("VideoCodec", "h264"); put("AudioCodec", "aac")
+                    put("Context", "Streaming"); put("VideoCodec", if (mode.copyVideo) "h264,hevc" else "h264"); put("AudioCodec", "aac")
                     put("MaxAudioChannels", "2"); put("MinSegments", 2); put("BreakOnNonKeyFrames", false)
                 })
             }

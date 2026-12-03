@@ -248,7 +248,7 @@ private fun TrackDialog(player: ExoPlayer, plan: PlaybackPlan?, type: Int, onDis
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (type == C.TRACK_TYPE_TEXT) ChoiceRow("关闭字幕", player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) {
-                    if (plan?.method == PlayMethod.TRANSCODE) onServerTrack(type, -1)
+                    if (plan?.method == PlayMethod.TRANSCODE || plan?.mode?.enableDirectPlay == false) onServerTrack(type, -1)
                     else player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, true).build()
                     onDismiss()
                 }
@@ -263,7 +263,7 @@ private fun TrackDialog(player: ExoPlayer, plan: PlaybackPlan?, type: Int, onDis
                         }
                     }
                 }
-                val serverChoices = remote.filter { plan?.method == PlayMethod.TRANSCODE || type == C.TRACK_TYPE_TEXT && !it.isText && it.codec?.lowercase() !in setOf("srt", "subrip", "vtt", "webvtt", "ass", "ssa") }
+                val serverChoices = remote.filter { plan?.method == PlayMethod.TRANSCODE || plan?.mode?.enableDirectPlay == false || type == C.TRACK_TYPE_TEXT && !it.isText && it.codec?.lowercase() !in setOf("srt", "subrip", "vtt", "webvtt", "ass", "ssa") }
                 if (serverChoices.isNotEmpty()) {
                     Text("由 Jellyfin 切换", Modifier.padding(vertical = 12.dp), color = Muted, fontSize = 12.sp)
                     serverChoices.forEach { stream -> ChoiceRow(stream.displayTitle ?: stream.title ?: languageName(stream.language) ?: "${stream.type} ${stream.index}",
