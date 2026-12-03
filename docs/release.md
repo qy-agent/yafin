@@ -4,6 +4,7 @@
 
 2026-12-03，应用 ID `dev.yafin`，`versionCode = 9`。
 
+- [GitHub Release](https://github.com/qy-agent/yafin/releases/tag/v0.1.8)：`yafin-v0.1.8-release.apk` 和 `SHA256SUMS`，由 [Android Release](https://github.com/qy-agent/yafin/actions/runs/47117749011) 自动构建并发布。
 - STRM 格式探测和 302 跳转结果在播放会话内短时复用，支持取消探测和刷新过期直链。
 - 起播并行获取影片详情与播放信息，重试、HDR 和服务器音轨切换复用详情。
 - 按失败原因选择服务器读取、音频或视频转码，允许兼容流直接拷贝。
@@ -11,6 +12,12 @@
 - 设置页、Jellyfin 客户端鉴权版本和播放 User-Agent 同步更新为 0.1.8，沿用 v0.1.7 的发布签名。
 - 80 项 Release 单元测试通过，Lint 无错误；R8、签名及 16 KiB ZIP 对齐检查通过，安装包确认 `versionCode = 9`、`versionName = 0.1.8`。
 - 本地安装包为 `app/build/outputs/apk/release/app-release.apk`；STRM 性能验证见 [验证记录](verification.md#strm-性能改进)。
+
+GitHub 安装包 SHA-256：
+
+```text
+8ff3d0927fc4049d44e33642d17714a8c9a5c3c20df2e4326152520759642045
+```
 
 ## Yafin 0.1.7
 

@@ -70,3 +70,13 @@ with-android-env ./gradlew assembleRelease --offline --no-daemon --max-workers=2
 ```text
 7f4b3a2fbea503d0c778270bb209041c1e0fdf389ecb046f3f06d49197a396cc
 ```
+
+## GitHub 0.1.8 发布验证
+
+2026-12-03，标签 `v0.1.8` 指向提交 `4d008603c00c17016e2c2a8950c2baeae61cb508`。[Android Release](https://github.com/qy-agent/yafin/actions/runs/47117749011) 的构建与发布均成功，[GitHub Release](https://github.com/qy-agent/yafin/releases/tag/v0.1.8) 已公开，包含 APK、SHA256SUMS 和中文版本说明。
+
+下载 GitHub 安装包后，核对了 SHA256SUMS、v2 签名和 16 KiB ZIP 对齐；签名证书与此前版本一致，应用 ID 为 `dev.yafin`、versionCode 为 9、versionName 为 0.1.8。下载验证记录位于 `artifacts/github-release-v0.1.8/verification.json`，GitHub 安装包 SHA-256：
+
+```text
+8ff3d0927fc4049d44e33642d17714a8c9a5c3c20df2e4326152520759642045
+```
