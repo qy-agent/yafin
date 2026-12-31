@@ -455,6 +455,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        pausingForStop = false
         if (playWhenReadyIntent && !isInPictureInPictureMode) player?.play()
     }
 
@@ -462,7 +463,7 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
         if (!isInPictureInPictureMode) {
             pausingForStop = true
-            try { player?.pause() } finally { pausingForStop = false }
+            player?.pause()
         }
     }
 
