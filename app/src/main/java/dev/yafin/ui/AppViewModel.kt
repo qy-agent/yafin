@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import dev.yafin.AppGraph
 import dev.yafin.data.ApiException
 import dev.yafin.data.HeroPosterMode
+import dev.yafin.data.ItemPage
+import dev.yafin.data.JellyfinApi
 import dev.yafin.data.LibraryItem
 import dev.yafin.data.defaultSortAscending
 import java.io.IOException
@@ -15,8 +17,9 @@ import javax.net.ssl.SSLException
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +27,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.supervisorScope
 
 data class LoginState(val loading: Boolean = false, val error: String? = null)
 data class HomeState(
@@ -41,7 +46,17 @@ data class BrowseState(
     val loading: Boolean = false, val error: String? = null,
     val parentId: String = "", val sort: String = "SortName",
     val ascending: Boolean = defaultSortAscending(sort), val favorites: Boolean = false,
-)
+    val nextOffset: Int = 0,
+) {
+    internal fun append(page: ItemPage): BrowseState {
+        val combined = (items + page.items).distinctBy { it.id }
+        return copy(
+            loading = false, error = null, items = combined,
+            nextOffset = nextOffset + page.items.size,
+            total = if (page.items.isEmpty()) combined.size else page.total.coerceAtLeast(combined.size),
+        )
+    }
+}
 data class SearchState(val query: String = "", val items: List<LibraryItem> = emptyList(), val loading: Boolean = false, val error: String? = null)
 data class DetailState(
     val item: LibraryItem? = null, val loading: Boolean = true, val error: String? = null,
@@ -54,6 +69,7 @@ data class DetailState(
 
 class AppViewModel(val graph: AppGraph) : ViewModel() {
     val session = graph.session
+    val sessionReady = graph.sessionReady
     val preferences = graph.preferences.state
     private val loginMutable = MutableStateFlow(LoginState())
     val login = loginMutable.asStateFlow()
@@ -67,6 +83,12 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     val detail = detailMutable.asStateFlow()
     private val noticeMutable = MutableStateFlow<String?>(null)
     val notice = noticeMutable.asStateFlow()
+    private val sessionJobs = SupervisorJob(viewModelScope.coroutineContext[Job])
+    private val sessionScope = viewModelScope + sessionJobs
+    private var loginJob: Job? = null
+    private var returnJob: Job? = null
+    private var lastHomeRefresh: Long? = null
+    private var detailId: String? = null
     private var homeJob: Job? = null
     private var featuredJob: Job? = null
     private var browseJob: Job? = null
@@ -78,7 +100,10 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     init {
         viewModelScope.launch {
             session.collect { value ->
-                homeJob?.cancel(); featuredJob?.cancel(); browseJob?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel(); metadataRefreshJob?.cancel()
+                sessionJobs.cancelChildren()
+                lastHomeRefresh = null
+                detailId = null
+                noticeMutable.value = null
                 homeMutable.value = HomeState()
                 browseMutable.value = BrowseState()
                 detailMutable.value = DetailState()
@@ -94,81 +119,96 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     }
 
     fun connect(server: String, username: String, password: String) {
-        if (loginMutable.value.loading) return
-        viewModelScope.launch {
+        if (loginJob?.isActive == true || loginMutable.value.loading) return
+        loginJob = viewModelScope.launch {
             loginMutable.value = LoginState(loading = true)
             try { graph.connect(server, username, password); loginMutable.value = LoginState() }
             catch (error: Exception) { if (error is CancellationException) throw error; loginMutable.value = LoginState(error = userMessage(error)) }
         }
     }
 
-    fun disconnect() { viewModelScope.launch { graph.disconnect(); loginMutable.value = LoginState() } }
+    fun disconnect() {
+        loginJob?.cancel()
+        loginMutable.value = LoginState()
+        viewModelScope.launch { graph.disconnect() }
+    }
+
     fun notify(message: String) { noticeMutable.value = message }
     fun clearNotice() { noticeMutable.value = null }
 
     fun refreshHome() {
-        if (session.value == null) return
+        val active = session.value ?: return
+        lastHomeRefresh = System.nanoTime()
         homeJob?.cancel()
         featuredJob?.cancel()
-        homeJob = viewModelScope.launch {
-            val api = graph.api()
-            val heroMode = HeroPosterMode.fromId(preferences.value.heroPosterMode)
-            homeMutable.value = homeMutable.value.copy(loading = true, error = null)
-            try {
-                homeMutable.value = coroutineScope {
-                    val libraries = async { api.libraries() }
-                    val featured = async {
-                        try { api.featuredItems(random = heroMode == HeroPosterMode.RANDOM) }
-                        catch (error: Exception) { if (error is CancellationException) throw error; emptyList() }
-                    }
-                    val resume = async { api.resumeItems() }
-                    val movies = async { api.latest("Movie") }
-                    val series = async { api.latest("Series") }
-                    val nextUp = async { api.nextUp() }
-                    val librariesList = libraries.await()
-                    val resumeList = resume.await()
-                    val moviesList = movies.await()
-                    val seriesList = series.await()
-                    val nextUpList = nextUp.await()
-                    val posters = selectHeroPosters(featured.await(), moviesList, seriesList, resumeList, heroMode)
-                    HomeState(false, null, librariesList, posters, resumeList, moviesList, seriesList, nextUpList)
-                }
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                homeMutable.value = homeMutable.value.copy(loading = false, error = userMessage(error))
+        homeJob = sessionScope.launch {
+            val api = graph.api(active)
+            val mode = preferences.value.heroPosterMode
+            val heroMode = HeroPosterMode.fromId(mode)
+            val previous = homeMutable.value
+            homeMutable.value = previous.copy(loading = true, error = null)
+            supervisorScope {
+                val libraries = async { loadSection { api.libraries() } }
+                val featured = async { loadSection { api.featuredItems(random = heroMode == HeroPosterMode.RANDOM) } }
+                val resume = async { loadSection { api.resumeItems() } }
+                val movies = async { loadSection { api.latest("Movie") } }
+                val series = async { loadSection { api.latest("Series") } }
+                val nextUp = async { loadSection { api.nextUp() } }
+                val libraryResult = libraries.await()
+                val resumeList = resume.await().getOrDefault(previous.resume)
+                val moviesList = movies.await().getOrDefault(previous.movies)
+                val seriesList = series.await().getOrDefault(previous.series)
+                val nextUpList = nextUp.await().getOrDefault(previous.nextUp)
+                val remote = featured.await().getOrDefault(emptyList())
+                if (session.value !== active) return@supervisorScope
+                val posters = if (preferences.value.heroPosterMode == mode) {
+                    selectHeroPosters(remote, moviesList, seriesList, resumeList, heroMode)
+                } else homeMutable.value.featured
+                homeMutable.value = HomeState(
+                    loading = false, error = libraryResult.exceptionOrNull()?.let(::userMessage),
+                    libraries = libraryResult.getOrDefault(previous.libraries), featured = posters,
+                    resume = resumeList, movies = moviesList, series = seriesList, nextUp = nextUpList,
+                )
             }
         }
     }
 
+    private suspend fun loadSection(fetch: suspend () -> List<LibraryItem>): Result<List<LibraryItem>> =
+        try { Result.success(fetch()) }
+        catch (error: Exception) {
+            if (error is CancellationException) throw error
+            Result.failure(error)
+        }
+
     private fun refreshFeatured() {
-        if (session.value == null) return
+        val active = session.value ?: return
         featuredJob?.cancel()
-        featuredJob = viewModelScope.launch {
-            val api = graph.api()
-            val heroMode = HeroPosterMode.fromId(preferences.value.heroPosterMode)
-            val remote = try {
-                api.featuredItems(random = heroMode == HeroPosterMode.RANDOM)
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                emptyList()
-            }
+        featuredJob = sessionScope.launch {
+            val mode = preferences.value.heroPosterMode
+            val heroMode = HeroPosterMode.fromId(mode)
+            val remote = loadSection {
+                graph.api(active).featuredItems(random = heroMode == HeroPosterMode.RANDOM)
+            }.getOrDefault(emptyList())
+            if (session.value !== active || preferences.value.heroPosterMode != mode) return@launch
             val current = homeMutable.value
             val posters = selectHeroPosters(remote, current.movies, current.series, current.resume, heroMode)
             homeMutable.value = current.copy(featured = posters)
         }
     }
 
-    fun refreshOnReturn() {
-        refreshHome()
-        val current = detailMutable.value
-        val visibleItem = current.item ?: return
-        viewModelScope.launch {
+    fun refreshOnReturn(fromPlayback: Boolean = false) {
+        val active = session.value ?: return
+        val last = lastHomeRefresh
+        if (fromPlayback || last == null || System.nanoTime() - last >= 3_000_000_000L) refreshHome()
+        returnJob?.cancel()
+        val id = detailMutable.value.item?.id ?: return
+        if (detailMutable.value.actionLoading) return
+        returnJob = sessionScope.launch {
             try {
-                val updated = graph.api().item(visibleItem.id)
-                if (detailMutable.value.item?.id == updated.id) {
-                    detailMutable.value = detailMutable.value.copy(item = updated)
-                    if (updated.isSeries) detailMutable.value.selectedSeason?.let(::selectSeason)
-                }
+                val updated = graph.api(active).item(id)
+                if (session.value !== active || detailMutable.value.item?.id != id || updated.id != id) return@launch
+                detailMutable.value = detailMutable.value.copy(item = updated)
+                if (updated.isSeries) detailMutable.value.selectedSeason?.let(::selectSeason)
             } catch (error: Exception) { if (error is CancellationException) throw error }
         }
     }
@@ -191,44 +231,56 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     }
 
     fun loadMore() {
+        val active = session.value ?: return
         val current = browseMutable.value
-        if (session.value == null || browseJob?.isActive == true || current.items.isNotEmpty() && current.items.size >= current.total) return
-        browseJob = viewModelScope.launch {
+        if (browseJob?.isActive == true || current.nextOffset > 0 && current.nextOffset >= current.total) return
+        browseJob = sessionScope.launch {
             browseMutable.value = current.copy(loading = true, error = null)
             try {
-                val page = graph.api().browse(current.parentId, current.items.size, current.sort, current.favorites, current.ascending)
-                val combined = (current.items + page.items).distinctBy { it.id }
-                browseMutable.value = current.copy(
-                    loading = false, items = combined,
-                    total = if (page.items.isEmpty()) combined.size else page.total.coerceAtLeast(combined.size),
-                )
+                val page = graph.api(active).browse(current.parentId, current.nextOffset, current.sort, current.favorites, current.ascending)
+                if (session.value === active) browseMutable.value = browseMutable.value.append(page)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                browseMutable.value = current.copy(loading = false, error = userMessage(error))
+                if (session.value === active) browseMutable.value = browseMutable.value.copy(loading = false, error = userMessage(error))
             }
         }
     }
 
     fun search(term: String) {
         searchJob?.cancel()
-        searchMutable.value = SearchState(query = term, loading = term.isNotBlank())
-        if (term.isBlank() || session.value == null) return
-        searchJob = viewModelScope.launch {
+        val active = session.value
+        if (term.isBlank() || active == null) {
+            searchMutable.value = SearchState(query = term)
+            return
+        }
+        searchMutable.value = searchMutable.value.copy(query = term, loading = true, error = null)
+        searchJob = sessionScope.launch {
             delay(350)
-            try { searchMutable.value = SearchState(term, graph.api().search(term.trim()).items) }
-            catch (error: Exception) { if (error is CancellationException) throw error; searchMutable.value = SearchState(term, error = userMessage(error)) }
+            try {
+                val items = graph.api(active).search(term.trim()).items
+                if (session.value === active && searchMutable.value.query == term) searchMutable.value = SearchState(term, items)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (session.value !== active || searchMutable.value.query != term) return@launch
+                searchMutable.value = searchMutable.value.copy(loading = false, error = userMessage(error))
+            }
         }
     }
 
     fun showDetail(id: String) {
+        val active = session.value ?: return
+        detailId = id
+        returnJob?.cancel()
         val previousSeason = detailMutable.value.takeIf { it.item?.id == id }?.selectedSeason
         detailJob?.cancel(); seasonJob?.cancel(); metadataRefreshJob?.cancel()
         detailMutable.value = DetailState()
-        detailJob = viewModelScope.launch {
+        detailJob = sessionScope.launch {
             try {
-                val api = graph.api()
+                val api = graph.api(active)
                 val item = api.item(id)
+                if (item.id != id) throw ApiException("服务器返回了错误的媒体条目")
                 val seasons = if (item.isSeries) api.seasons(id) else emptyList()
+                if (session.value !== active || detailId != id) return@launch
                 detailMutable.value = DetailState(item = item, loading = false, seasons = seasons)
                 if (seasons.isNotEmpty()) {
                     val resumeSeason = previousSeason ?: homeMutable.value.resume.firstOrNull { it.seriesId == id }?.seasonId
@@ -236,36 +288,37 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
                     selectSeason(seasons.firstOrNull { it.id == resumeSeason }?.id
                         ?: seasons.firstOrNull { (it.index ?: 0) > 0 }?.id ?: seasons.first().id)
                 }
-            } catch (error: Exception) { if (error is CancellationException) throw error; detailMutable.value = DetailState(loading = false, error = userMessage(error)) }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (session.value !== active || detailId != id) return@launch
+                detailMutable.value = DetailState(loading = false, error = userMessage(error))
+            }
         }
     }
 
     fun selectSeason(seasonId: String) {
+        val active = session.value ?: return
         val item = detailMutable.value.item ?: return
+        fun isCurrent() = session.value === active && detailMutable.value.item?.id == item.id &&
+            detailMutable.value.selectedSeason == seasonId
         seasonJob?.cancel()
         detailMutable.value = detailMutable.value.copy(selectedSeason = seasonId, episodes = emptyList(), episodesLoading = true, episodeError = null)
-        seasonJob = viewModelScope.launch {
+        seasonJob = sessionScope.launch {
             try {
-                val episodes = graph.api().episodes(item.id, seasonId)
+                val episodes = graph.api(active).episodes(item.id, seasonId)
+                if (!isCurrent()) return@launch
                 detailMutable.value = detailMutable.value.copy(episodes = episodes, episodesLoading = false)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
+                if (!isCurrent()) return@launch
                 detailMutable.value = detailMutable.value.copy(episodesLoading = false, episodeError = userMessage(error))
             }
         }
     }
 
-    fun toggleFavorite() = changeItem { item ->
-        val favorite = !item.userData.favorite
-        graph.api().setFavorite(item.id, favorite)
-        item.copy(userData = item.userData.copy(favorite = favorite))
-    }
+    fun toggleFavorite() = changeItem { item -> setFavorite(item.id, !item.userData.favorite) }
 
-    fun togglePlayed() = changeItem { item ->
-        val played = !item.userData.played
-        graph.api().setPlayed(item.id, played)
-        item.copy(userData = item.userData.copy(played = played, positionTicks = 0))
-    }
+    fun togglePlayed() = changeItem { item -> setPlayed(item.id, !item.userData.played) }
 
     fun refreshMetadata(replaceMetadata: Boolean = false, replaceImages: Boolean = false) {
         val current = detailMutable.value
@@ -274,35 +327,56 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         if (current.actionLoading || current.metadataRefreshLoading) return
         val api = graph.api(activeSession)
         detailMutable.value = current.copy(metadataRefreshLoading = true, metadataRefreshSubmitted = false, metadataRefreshError = null)
-        metadataRefreshJob = viewModelScope.launch {
+        metadataRefreshJob = sessionScope.launch {
             try {
                 api.refreshMetadata(item.id, replaceMetadata, replaceImages)
-                if (session.value != activeSession || detailMutable.value.item?.id != item.id) return@launch
+                if (session.value !== activeSession || detailMutable.value.item?.id != item.id) return@launch
                 detailMutable.value = detailMutable.value.copy(metadataRefreshLoading = false, metadataRefreshSubmitted = true)
                 notify("刷新请求已提交，Jellyfin 正在后台处理")
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                if (session.value != activeSession || detailMutable.value.item?.id != item.id) return@launch
+                if (session.value !== activeSession || detailMutable.value.item?.id != item.id) return@launch
                 detailMutable.value = detailMutable.value.copy(metadataRefreshLoading = false, metadataRefreshError = userMessage(error))
             }
         }
     }
 
-    private fun changeItem(action: suspend (LibraryItem) -> LibraryItem) {
+    private fun changeItem(action: suspend JellyfinApi.(LibraryItem) -> Unit) {
+        val active = session.value ?: return
         val current = detailMutable.value.item ?: return
         if (detailMutable.value.actionLoading || detailMutable.value.metadataRefreshLoading) return
-        viewModelScope.launch {
+        returnJob?.cancel()
+        sessionScope.launch {
             detailMutable.value = detailMutable.value.copy(actionLoading = true)
             try {
-                val updated = action(current)
-                if (detailMutable.value.item?.id == updated.id) detailMutable.value = detailMutable.value.copy(item = updated, actionLoading = false)
+                val api = graph.api(active)
+                api.action(current)
+                val updated = api.item(current.id)
+                if (session.value !== active) return@launch
+                if (updated.id != current.id) throw ApiException("服务器返回了错误的媒体条目")
+                syncItem(updated)
                 refreshHome()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
+                if (session.value !== active || detailMutable.value.item?.id != current.id) return@launch
                 detailMutable.value = detailMutable.value.copy(actionLoading = false)
                 notify(userMessage(error))
             }
         }
+    }
+
+    private fun syncItem(updated: LibraryItem) {
+        fun List<LibraryItem>.replaceItem() = map { if (it.id == updated.id) updated else it }
+        val detail = detailMutable.value
+        if (detail.item?.id == updated.id) detailMutable.value = detail.copy(item = updated, actionLoading = false)
+        val home = homeMutable.value
+        homeMutable.value = home.copy(
+            libraries = home.libraries.replaceItem(), featured = home.featured.replaceItem(),
+            resume = home.resume.replaceItem(), movies = home.movies.replaceItem(),
+            series = home.series.replaceItem(), nextUp = home.nextUp.replaceItem(),
+        )
+        browseMutable.value = browseMutable.value.let { it.copy(items = it.items.replaceItem()) }
+        searchMutable.value = searchMutable.value.let { it.copy(items = it.items.replaceItem()) }
     }
 
     companion object {
@@ -345,7 +419,7 @@ fun userMessage(error: Throwable): String = when (error) {
     is ApiException -> error.message ?: "请求失败，请重试"
     is UnknownHostException -> "无法找到服务器，请检查地址和网络连接"
     is SocketTimeoutException -> "连接超时，请检查服务器和网络后重试"
-    is SSLException -> "无法建立安全连接，请检查服务器证书或使用局域网地址"
+    is SSLException -> "无法建立安全连接，请检查服务器证书是否有效且受信任"
     is IOException -> "网络连接失败，请检查地址和网络后重试"
     else -> "无法读取服务器数据，请检查 Jellyfin 版本后重试"
 }

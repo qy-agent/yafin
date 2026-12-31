@@ -1,9 +1,13 @@
 package dev.yafin.ui
 
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -27,6 +33,8 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,20 +64,24 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -87,8 +99,10 @@ import dev.yafin.data.HeroPosterMode
 import dev.yafin.data.JellyfinApi
 import dev.yafin.data.LibraryItem
 import dev.yafin.data.defaultSortAscending
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -110,28 +124,30 @@ fun HomeScreen(
             IconButton(onClick = onRefresh, enabled = !state.loading) { Icon(Icons.Rounded.Refresh, "刷新媒体库", tint = Muted) }
             IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, "搜索") }
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        val list = rememberLazyListState()
+        LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
             if (state.loading && state.featured.isEmpty() && state.movies.isEmpty() && state.resume.isEmpty() && state.series.isEmpty()) {
-                item { Loading() }
+                item(key = "loading", contentType = "loading") { Loading() }
             } else {
-                if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = PagePadding)) }
-                if (state.error != null) item { EmptyState("暂时无法加载媒体库", state.error, retry = onRefresh) }
-                if (heroItems.isNotEmpty()) item {
-                    HeroCarousel(heroItems, heroMode, api, onItem = onItem, onPlay = onPlay)
+                if (state.loading) item(key = "refresh", contentType = "progress") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = PagePadding)) }
+                if (state.error != null) item(key = "error", contentType = "message") { EmptyState("暂时无法加载媒体库", state.error, retry = onRefresh) }
+                if (heroItems.isNotEmpty()) item(key = "hero", contentType = "hero") {
+                    HeroCarousel(heroItems, heroMode, api, onItem = onItem, onPlay = onPlay,
+                        isVisible = { list.layoutInfo.visibleItemsInfo.any { it.key == "hero" } })
                 }
-                if (state.resume.isNotEmpty()) item { MediaShelf("继续观看", state.resume, api, true, onItem) }
-                if (state.nextUp.isNotEmpty()) item { MediaShelf("下一集", state.nextUp, api, true, onItem) }
-                if (state.movies.isNotEmpty()) item {
+                if (state.resume.isNotEmpty()) item(key = "resume", contentType = "landscape") { MediaShelf("继续观看", state.resume, api, true, onItem) }
+                if (state.nextUp.isNotEmpty()) item(key = "nextUp", contentType = "landscape") { MediaShelf("下一集", state.nextUp, api, true, onItem) }
+                if (state.movies.isNotEmpty()) item(key = "movies", contentType = "portrait") {
                     val library = state.libraries.filter { it.collectionType == "movies" }.singleOrNull()
                     MediaShelf("最近添加的电影", state.movies, api, false, onItem,
                         onMore = library?.let { { onLibrary(it.id, it.name) } })
                 }
-                if (state.series.isNotEmpty()) item {
+                if (state.series.isNotEmpty()) item(key = "series", contentType = "portrait") {
                     val library = state.libraries.filter { it.collectionType == "tvshows" }.singleOrNull()
                     MediaShelf("最近添加的剧集", state.series, api, false, onItem,
                         onMore = library?.let { { onLibrary(it.id, it.name) } })
                 }
-                if (heroItems.isEmpty() && state.error == null) item {
+                if (heroItems.isEmpty() && state.error == null) item(key = "empty", contentType = "message") {
                     EmptyState("这里还没有影片", "在 Jellyfin 中添加电影或剧集媒体库后，刷新即可看到。")
                 }
             }
@@ -146,44 +162,66 @@ private fun HeroCarousel(
     api: JellyfinApi,
     onItem: (LibraryItem) -> Unit,
     onPlay: (LibraryItem, Boolean) -> Unit,
+    isVisible: () -> Boolean,
 ) {
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val rotationProgress = remember { mutableFloatStateOf(0f) }
     val itemKeys = remember(items) { items.map { it.id } }
-    LaunchedEffect(itemKeys) {
-        if (pagerState.currentPage != 0) pagerState.scrollToPage(0)
+    val accessibility = LocalContext.current.getSystemService(AccessibilityManager::class.java)
+    var touchExploration by remember(accessibility) { mutableStateOf(accessibility?.isTouchExplorationEnabled == true) }
+    DisposableEffect(accessibility) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { touchExploration = it }
+        accessibility?.addTouchExplorationStateChangeListener(listener)
+        touchExploration = accessibility?.isTouchExplorationEnabled == true
+        onDispose { accessibility?.removeTouchExplorationStateChangeListener(listener) }
     }
+    var pressed by remember { mutableStateOf(false) }
+    val visible by rememberUpdatedState(isVisible)
     LaunchedEffect(pagerState, itemKeys, lifecycleOwner) {
-        if (items.size > 1) {
-            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                val autoScrollScope = this
-                snapshotFlow { pagerState.isScrollInProgress to pagerState.settledPage }.collectLatest { (isScrolling, _) ->
-                    if (!isScrolling) {
-                        rotationProgress.floatValue = 0f
-                        val startedAtNanos = withFrameNanos { it }
-                        val intervalNanos = HERO_ROTATE_INTERVAL_MS * 1_000_000L
-                        var elapsedNanos = 0L
-                        while (elapsedNanos < intervalNanos) {
-                            elapsedNanos = withFrameNanos { it } - startedAtNanos
-                            rotationProgress.floatValue = (elapsedNanos.toFloat() / intervalNanos.toFloat()).coerceIn(0f, 1f)
-                        }
-                        // Scroll changes cancel the timer, while the lifecycle owns the animation.
-                        autoScrollScope.launch {
-                            if (!pagerState.isScrollInProgress && pagerState.pageCount > 1) {
-                                val nextPage = (pagerState.currentPage + 1) % pagerState.pageCount
-                                pagerState.animateScrollToPage(nextPage)
-                            }
-                        }
+        if (items.size <= 1) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val autoScrollScope = this
+            snapshotFlow {
+                if (pressed || touchExploration || pagerState.isScrollInProgress || !visible()) null
+                else pagerState.settledPage
+            }.collectLatest { page ->
+                rotationProgress.floatValue = 0f
+                if (page == null) return@collectLatest
+                val start = SystemClock.elapsedRealtime()
+                do {
+                    delay(50)
+                    val elapsed = SystemClock.elapsedRealtime() - start
+                    rotationProgress.floatValue = (elapsed.toFloat() / HERO_ROTATE_INTERVAL_MS).coerceAtMost(1f)
+                } while (elapsed < HERO_ROTATE_INTERVAL_MS)
+                // Keep the animation alive when its own scroll event cancels the countdown.
+                autoScrollScope.launch {
+                    if (!pressed && !touchExploration && visible() && !pagerState.isScrollInProgress &&
+                        pagerState.currentPage == page && pagerState.pageCount > 1) {
+                        pagerState.animateScrollToPage((page + 1) % pagerState.pageCount)
                     }
                 }
             }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                pressed = true
+                try {
+                    while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) Unit
+                } finally {
+                    pressed = false
+                }
+            }
+        },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         HorizontalPager(
             state = pagerState,
+            key = { items[it].id },
             contentPadding = PaddingValues(horizontal = PagePadding),
             pageSpacing = 12.dp,
             modifier = Modifier.fillMaxWidth(),
@@ -192,7 +230,7 @@ private fun HeroCarousel(
             HeroCard(
                 item = item,
                 badge = if (item.resumeMs > 0) "继续你的故事" else heroMode.badge,
-                countdownRemaining = if (items.size > 1) { { 1f - rotationProgress.floatValue } } else null,
+                countdownRemaining = if (items.size > 1 && page == pagerState.currentPage) { { 1f - rotationProgress.floatValue } } else null,
                 api = api,
                 onDetails = { onItem(item) },
                 onPlay = { if (item.isSeries) onItem(item) else onPlay(item, item.resumeMs > 0) },
@@ -200,7 +238,7 @@ private fun HeroCarousel(
         }
         if (items.size > 1) {
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -208,9 +246,9 @@ private fun HeroCarousel(
                     val selected = pagerState.currentPage == index
                     val width by animateDpAsState(if (selected) 18.dp else 5.dp, label = "heroIndicatorWidth")
                     Box(
-                        Modifier.size(40.dp).clip(CircleShape)
-                            .semantics { contentDescription = "第 ${index + 1} 张推荐海报" }
-                            .clickable(role = Role.Button) { scope.launch { pagerState.animateScrollToPage(index) } },
+                        Modifier.size(48.dp).clip(CircleShape)
+                            .semantics { contentDescription = "第 ${index + 1} / ${items.size} 页" }
+                            .selectable(selected = selected, role = Role.Tab) { scope.launch { pagerState.animateScrollToPage(index) } },
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(Modifier.height(4.dp).width(width).clip(CircleShape)
@@ -253,7 +291,7 @@ private fun HeroCard(
     onPlay: () -> Unit,
 ) {
     Box(Modifier.fillMaxWidth().heightIn(min = 300.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onDetails)) {
-        Artwork(api.imageUrl(item, backdrop = true, width = 1280), api.session, Modifier.matchParentSize(), item.displayName)
+        Artwork(api.imageUrl(item, backdrop = true, width = 1280), api.session, Modifier.matchParentSize(), contentDescription = null)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(ArtworkScrim.copy(alpha = 0.08f), ArtworkScrim.copy(alpha = 0.35f), ArtworkScrim.copy(alpha = 0.94f)))))
         Text(badge, Modifier.align(Alignment.TopStart).padding(16.dp).clip(RoundedCornerShape(6.dp))
             .background(ArtworkScrim.copy(alpha = 0.45f)).padding(horizontal = 10.dp, vertical = 6.dp),
@@ -307,25 +345,33 @@ fun LibraryScreen(state: HomeState, api: JellyfinApi, onLibrary: (String, String
         ScreenHeader("媒体库", api.session.serverName) {
             IconButton(onClick = onRefresh, enabled = !state.loading) { Icon(Icons.Rounded.Refresh, "刷新媒体库", tint = Muted) }
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            item {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)) {
+            item(key = "library:actions", contentType = "actions") {
                 Column(Modifier.padding(horizontal = PagePadding).clip(RoundedCornerShape(16.dp)).background(Panel)) {
                     CollectionRow("全部影片", "浏览所有电影和剧集", Icons.Rounded.VideoLibrary) { onLibrary("", "全部影片", false) }
                     HorizontalDivider(Modifier.padding(horizontal = PagePadding), color = Divider, thickness = 0.5.dp)
                     CollectionRow("我的收藏", "收藏的电影和剧集", Icons.Rounded.Favorite) { onLibrary("", "我的收藏", true) }
                 }
             }
-            if (state.loading && state.libraries.isEmpty()) item { Loading() }
-            if (state.error != null) item { EmptyState("无法读取媒体库", state.error, retry = onRefresh) }
-            if (state.libraries.isNotEmpty()) item {
-                Column(Modifier.padding(horizontal = PagePadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("服务器媒体库", Modifier.padding(start = 4.dp), fontSize = 12.sp, color = Muted)
-                    Column(Modifier.clip(RoundedCornerShape(16.dp)).background(Panel)) {
-                        state.libraries.forEachIndexed { index, library ->
-                            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = PagePadding), color = Divider, thickness = 0.5.dp)
-                            CollectionRow(library.name, when (library.collectionType) { "movies" -> "电影"; "tvshows" -> "剧集"; else -> "视频媒体库" }, Icons.Rounded.Folder) {
-                                onLibrary(library.id, library.name, false)
-                            }
+            if (state.loading && state.libraries.isEmpty()) item(key = "library:loading", contentType = "loading") {
+                Loading(Modifier.padding(top = 24.dp))
+            }
+            if (state.error != null) item(key = "library:error", contentType = "message") {
+                EmptyState("无法读取媒体库", state.error, Modifier.padding(top = 24.dp), retry = onRefresh)
+            }
+            if (state.libraries.isNotEmpty()) {
+                item(key = "library:title", contentType = "title") {
+                    Text("服务器媒体库", Modifier.padding(start = PagePadding + 4.dp, top = 24.dp, bottom = 10.dp),
+                        fontSize = 12.sp, color = Muted)
+                }
+                itemsIndexed(state.libraries, key = { _, library -> library.id }, contentType = { _, _ -> "library" }) { index, library ->
+                    val top = if (index == 0) 16.dp else 0.dp
+                    val bottom = if (index == state.libraries.lastIndex) 16.dp else 0.dp
+                    Column(Modifier.padding(horizontal = PagePadding)
+                        .clip(RoundedCornerShape(top, top, bottom, bottom)).background(Panel)) {
+                        if (index > 0) HorizontalDivider(Modifier.padding(horizontal = PagePadding), color = Divider, thickness = 0.5.dp)
+                        CollectionRow(library.name, when (library.collectionType) { "movies" -> "电影"; "tvshows" -> "剧集"; else -> "视频媒体库" }, Icons.Rounded.Folder) {
+                            onLibrary(library.id, library.name, false)
                         }
                     }
                 }
@@ -391,7 +437,7 @@ fun BrowserScreen(
                 state.items.isEmpty() && state.loading -> Loading()
                 state.items.isEmpty() && state.error != null -> EmptyState("无法加载影片", state.error, retry = onMore)
                 state.items.isEmpty() -> EmptyState("这里还没有影片", if (state.favorites) "在影片详情页点一下收藏，它就会出现在这里。" else "这个媒体库中没有电影或剧集。")
-                else -> MediaGrid(state.items, api, onItem, state.loading, state.error, state.items.size < state.total, onMore)
+                else -> MediaGrid(state.items, api, onItem, state.loading, state.error, state.nextOffset.takeIf { it < state.total }, onMore)
             }
         }
     }
@@ -408,10 +454,13 @@ fun SearchScreen(state: SearchState, api: JellyfinApi, onSearch: (String) -> Uni
         Box(Modifier.weight(1f)) {
             when {
                 state.query.isBlank() -> EmptyState("好故事，随时找到", "输入片名或剧名，搜索你的 Jellyfin 媒体库。")
-                state.loading -> Loading()
+                state.loading && state.items.isEmpty() -> Loading()
                 state.error != null -> EmptyState("搜索暂时不可用", state.error, retry = { onSearch(state.query) })
                 state.items.isEmpty() -> EmptyState("没有找到相关影片", "试试其他片名或关键词。")
-                else -> MediaGrid(state.items, api, onItem)
+                else -> {
+                    MediaGrid(state.items, api, onItem)
+                    if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = PagePadding))
+                }
             }
         }
     }
@@ -420,14 +469,21 @@ fun SearchScreen(state: SearchState, api: JellyfinApi, onSearch: (String) -> Uni
 @Composable
 private fun MediaGrid(
     items: List<LibraryItem>, api: JellyfinApi, onItem: (LibraryItem) -> Unit,
-    loading: Boolean = false, error: String? = null, hasMore: Boolean = false, onMore: () -> Unit = {},
+    loading: Boolean = false, error: String? = null, nextOffset: Int? = null, onMore: () -> Unit = {},
 ) {
     val grid = rememberLazyGridState()
-    LaunchedEffect(items.size, loading, hasMore, error) {
-        if (hasMore && !loading && error == null) snapshotFlow {
+    val itemCount by rememberUpdatedState(items.size)
+    val pendingOffset by rememberUpdatedState(nextOffset.takeIf { !loading && error == null })
+    val loadMore by rememberUpdatedState(onMore)
+    LaunchedEffect(grid) {
+        snapshotFlow {
+            val offset = pendingOffset ?: return@snapshotFlow null
             val info = grid.layoutInfo
-            info.visibleItemsInfo.lastOrNull()?.index?.let { it >= info.totalItemsCount - 8 } ?: false
-        }.distinctUntilChanged().collect { nearEnd -> if (nearEnd) onMore() }
+            // Wait for the grid to measure the new page before testing its end.
+            if (info.totalItemsCount != itemCount) return@snapshotFlow null
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow null
+            offset.takeIf { last >= itemCount - 8 }
+        }.filterNotNull().distinctUntilChanged().collect { loadMore() }
     }
     LazyVerticalGrid(columns = GridCells.Adaptive(104.dp), state = grid, modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = PagePadding, end = PagePadding, top = 12.dp, bottom = 24.dp),

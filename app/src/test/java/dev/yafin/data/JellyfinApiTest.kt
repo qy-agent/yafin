@@ -1,11 +1,18 @@
 package dev.yafin.data
 
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -25,6 +32,80 @@ class JellyfinApiTest {
     }
     @After fun cleanup() { server.shutdown() }
     private fun respond(body: String) { server.enqueue(MockResponse().addHeader("Content-Type", "application/json").setBody(body)) }
+
+    @Test fun `implicit protocols distinguish LAN and public hosts`() {
+        listOf("localhost", "127.0.0.2", "[::1]", "10.1.2.3", "192.168.1.1", "172.16.0.1",
+            "172.31.255.254", "nas.local", "nas").forEach {
+            assertEquals("http://$it:8096/base/", normalizeServerUrl("$it:8096/base"))
+        }
+        assertEquals("http://[::1]/", normalizeServerUrl("::1"))
+        listOf("media.example.org", "10.media.example", "172.15.0.1", "172.32.0.1", "[2001:db8::1]").forEach {
+            assertEquals("https://$it:80/", normalizeServerUrl("$it:80"))
+        }
+        assertEquals("http://media.example.org/", normalizeServerUrl("http://media.example.org"))
+        assertEquals("https://nas/", normalizeServerUrl("https://nas"))
+    }
+
+    @Test fun `session and authentication logs omit tokens`() {
+        assertFalse(api.session.toString().contains("test-token"))
+        assertFalse(AuthenticationResult(token = "test-token").toString().contains("test-token"))
+        assertTrue(WireJson.encodeToString(api.session).contains("test-token"))
+    }
+
+    @Test fun `client limits call duration and disallows protocol redirects`() {
+        val client = JellyfinApi.httpClient()
+        assertFalse(client.followSslRedirects)
+        assertEquals(35_000, client.callTimeoutMillis)
+    }
+
+    @Test fun `GET retries transient responses at most twice`() {
+        for (status in listOf(429, 502, 504)) server.enqueue(MockResponse().setResponseCode(status))
+        respond("""{"Id":"unused"}""")
+        val error = assertThrows(ApiException::class.java) { runBlocking { api.item("movie") } }
+        assertEquals(504, error.status)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun `GET recovers from temporary unavailability`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(503))
+        respond("""{"Id":"movie"}""")
+        assertEquals("movie", api.item("movie").id)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun `long Retry-After and writes never replay`() {
+        server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "60"))
+        server.enqueue(MockResponse().setResponseCode(503).addHeader("Retry-After", "0"))
+        respond("{}")
+        assertEquals(429, assertThrows(ApiException::class.java) { runBlocking { api.item("movie") } }.status)
+        assertEquals(503, assertThrows(ApiException::class.java) { runBlocking { api.setFavorite("movie", true) } }.status)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun `only unauthorized responses invalidate an authenticated session`() {
+        var invalidations = 0
+        val authenticated = JellyfinApi(api.session, onUnauthorized = { invalidations++ })
+        for (status in listOf(403, 404, 401)) {
+            server.enqueue(MockResponse().setResponseCode(status))
+            assertEquals(status, assertThrows(ApiException::class.java) { runBlocking { authenticated.item("movie") } }.status)
+        }
+        assertEquals(1, invalidations)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun `cancelling a slow response interrupts the active body read`() = runBlocking {
+        val started = CompletableDeferred<Call>()
+        val client = JellyfinApi.httpClient().newBuilder().eventListener(object : EventListener() {
+            override fun responseBodyStart(call: Call) { started.complete(call) }
+        }).build()
+        server.enqueue(MockResponse().setBody("""{"Id":"movie"}""").throttleBody(1, 250, TimeUnit.MILLISECONDS))
+        val job = launch { JellyfinApi(api.session, client).item("movie") }
+        withTimeout(2_000) {
+            val call = started.await()
+            job.cancelAndJoin()
+            assertTrue(call.isCanceled())
+        }
+    }
 
     @Test fun `authentication preserves the password exactly and persists only a token`() = runBlocking {
         respond("""{"User":{"Id":"user","Name":"Alice"},"AccessToken":"test-token"}""")

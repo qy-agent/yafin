@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,6 +53,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,21 +71,20 @@ import dev.yafin.data.LibraryItem
 @Composable
 fun AppRoot(viewModel: AppViewModel, onPlay: (LibraryItem, Boolean) -> Unit, onOpenStrm: () -> Unit) {
     val session by viewModel.session.collectAsStateWithLifecycle()
-    val login by viewModel.login.collectAsStateWithLifecycle()
-    val home by viewModel.home.collectAsStateWithLifecycle()
-    val browse by viewModel.browse.collectAsStateWithLifecycle()
-    val search by viewModel.search.collectAsStateWithLifecycle()
-    val detail by viewModel.detail.collectAsStateWithLifecycle()
-    val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val sessionReady by viewModel.sessionReady.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(notice) {
         notice?.let { snackbar.showSnackbar(it); viewModel.clearNotice() }
     }
     val connected = session
-    if (connected == null) {
+    if (!sessionReady) {
+        Box(Modifier.fillMaxSize().background(Ink), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+    } else if (connected == null) {
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
-            LoginScreen(login, Modifier.padding(padding), viewModel::connect, onOpenStrm)
+            LoginScreen(viewModel, Modifier.padding(padding), viewModel::connect, onOpenStrm)
         }
     } else key(connected.serverUrl, connected.userId) {
         val api = remember(connected) { viewModel.graph.api(connected) }
@@ -94,17 +93,23 @@ fun AppRoot(viewModel: AppViewModel, onPlay: (LibraryItem, Boolean) -> Unit, onO
         var libraryName by rememberSaveable { mutableStateOf("全部影片") }
         var favorites by rememberSaveable { mutableStateOf(false) }
         var detailId by rememberSaveable { mutableStateOf<String?>(null) }
-        val openItem: (LibraryItem) -> Unit = { detailId = it.id }
-        val openLibrary: (String, String, Boolean) -> Unit = { id, name, favorite ->
-            libraryId = id; libraryName = name; favorites = favorite
-        }
-        BackHandler(enabled = detailId != null || libraryId != null || tab != "home") {
+        val pages = rememberSaveableStateHolder()
+        val pageKey = detailId?.let { "detail:$it" }
+            ?: libraryId?.let { "library:$favorites:$it" }
+            ?: "tab:$tab"
+        val goBack: () -> Unit = {
+            if (detailId != null || libraryId != null) pages.removeState(pageKey)
             when {
                 detailId != null -> detailId = null
                 libraryId != null -> libraryId = null
                 else -> tab = "home"
             }
         }
+        val openItem: (LibraryItem) -> Unit = { detailId = it.id }
+        val openLibrary: (String, String, Boolean) -> Unit = { id, name, favorite ->
+            libraryId = id; libraryName = name; favorites = favorite
+        }
+        BackHandler(enabled = detailId != null || libraryId != null || tab != "home", onBack = goBack)
         LaunchedEffect(detailId) { detailId?.let(viewModel::showDetail) }
         LaunchedEffect(libraryId, favorites) { libraryId?.let { viewModel.browse(it, favorites = favorites) } }
         Scaffold(
@@ -124,23 +129,51 @@ fun AppRoot(viewModel: AppViewModel, onPlay: (LibraryItem, Boolean) -> Unit, onO
             },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
-                when {
-                    detailId != null -> DetailScreen(detail, api, onBack = { detailId = null },
-                        onRetry = { detailId?.let(viewModel::showDetail) }, onPlay = onPlay,
-                        onSeason = viewModel::selectSeason, onFavorite = viewModel::toggleFavorite, onPlayed = viewModel::togglePlayed,
-                        onRefreshMetadata = viewModel::refreshMetadata)
-                    libraryId != null -> BrowserScreen(libraryName, browse, api,
-                        onBack = { libraryId = null }, onItem = openItem, onMore = viewModel::loadMore,
-                        onSort = { sort, ascending -> viewModel.browse(libraryId.orEmpty(), sort, favorites, ascending) })
-                    tab == "library" -> LibraryScreen(home, api, openLibrary, viewModel::refreshHome)
-                    tab == "search" -> SearchScreen(search, api, viewModel::search, openItem)
-                    tab == "settings" -> SettingsScreen(connected, preferences, viewModel.graph.preferences::update, viewModel::disconnect, onOpenStrm)
-                    else -> HomeScreen(home, HeroPosterMode.fromId(preferences.heroPosterMode), api, onItem = openItem, onPlay = onPlay, onRefresh = viewModel::refreshHome,
-                        onLibrary = { id, name -> openLibrary(id, name, false) }, onSearch = { tab = "search" })
+                pages.SaveableStateProvider(pageKey) {
+                    when {
+                        detailId != null -> {
+                            val detail by viewModel.detail.collectAsStateWithLifecycle()
+                            DetailScreen(detail, api, onBack = goBack,
+                                onRetry = { detailId?.let(viewModel::showDetail) }, onPlay = onPlay,
+                                onSeason = viewModel::selectSeason, onFavorite = viewModel::toggleFavorite,
+                                onPlayed = viewModel::togglePlayed, onRefreshMetadata = viewModel::refreshMetadata)
+                        }
+                        libraryId != null -> {
+                            val browse by viewModel.browse.collectAsStateWithLifecycle()
+                            BrowserScreen(libraryName, browse, api, onBack = goBack, onItem = openItem,
+                                onMore = viewModel::loadMore,
+                                onSort = { sort, ascending -> viewModel.browse(libraryId.orEmpty(), sort, favorites, ascending) })
+                        }
+                        tab == "library" -> {
+                            val home by viewModel.home.collectAsStateWithLifecycle()
+                            LibraryScreen(home, api, openLibrary, viewModel::refreshHome)
+                        }
+                        tab == "search" -> {
+                            val search by viewModel.search.collectAsStateWithLifecycle()
+                            SearchScreen(search, api, viewModel::search, openItem)
+                        }
+                        tab == "settings" -> {
+                            val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+                            SettingsScreen(connected, preferences, viewModel.graph.preferences::update, viewModel::disconnect, onOpenStrm)
+                        }
+                        else -> {
+                            val home by viewModel.home.collectAsStateWithLifecycle()
+                            val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+                            HomeScreen(home, HeroPosterMode.fromId(preferences.heroPosterMode), api,
+                                onItem = openItem, onPlay = onPlay, onRefresh = viewModel::refreshHome,
+                                onLibrary = { id, name -> openLibrary(id, name, false) }, onSearch = { tab = "search" })
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun LoginScreen(viewModel: AppViewModel, modifier: Modifier, onConnect: (String, String, String) -> Unit, onOpenStrm: () -> Unit) {
+    val state by viewModel.login.collectAsStateWithLifecycle()
+    LoginScreen(state, modifier, onConnect, onOpenStrm)
 }
 
 @Composable
@@ -149,6 +182,8 @@ fun LoginScreen(state: LoginState, modifier: Modifier = Modifier, onConnect: (St
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    val canSubmit = !state.loading && server.isNotBlank() && username.isNotBlank()
+    val submit = { if (canSubmit) onConnect(server, username, password) }
     Box(modifier.fillMaxSize().background(Ink)) {
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -170,10 +205,10 @@ fun LoginScreen(state: LoginState, modifier: Modifier = Modifier, onConnect: (St
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = { IconButton(onClick = { showPassword = !showPassword }) { Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPassword) "隐藏密码" else "显示密码") } },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { if (!state.loading) onConnect(server, username, password) }))
+                        keyboardActions = KeyboardActions(onDone = { submit() }))
                     if (state.error != null) Text(state.error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-                    Button(onClick = { onConnect(server, username, password) }, Modifier.fillMaxWidth().height(50.dp),
-                        enabled = !state.loading && server.isNotBlank() && username.isNotBlank(), shape = RoundedCornerShape(12.dp)) {
+                    Button(onClick = submit, Modifier.fillMaxWidth().height(50.dp),
+                        enabled = canSubmit, shape = RoundedCornerShape(12.dp)) {
                         if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary) else Text("连接 Jellyfin", fontWeight = FontWeight.Bold)
                     }
                 }

@@ -54,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -69,7 +70,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yafin.data.JellyfinApi
 import dev.yafin.data.LibraryItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
+
+internal fun DetailState.currentEpisodes(): List<LibraryItem> {
+    if (episodesLoading || selectedSeason == null) return emptyList()
+    return episodes.filter { it.seasonId == selectedSeason }
+}
+
+internal fun playbackTarget(item: LibraryItem, episodes: List<LibraryItem>): LibraryItem? {
+    if (!item.isSeries) return item
+    return episodes.firstOrNull { it.resumeMs > 0 }
+        ?: episodes.firstOrNull { !it.userData.played }
+        ?: episodes.firstOrNull()
+}
 
 @Composable
 fun DetailScreen(
@@ -83,23 +98,32 @@ fun DetailScreen(
         state.loading -> Column { ScreenHeader("影片详情", onBack = onBack); Loading() }
         item == null -> Column { ScreenHeader("影片详情", onBack = onBack); EmptyState("无法加载影片", state.error ?: "该影片已从媒体库中移除", retry = onRetry) }
         else -> {
-            val playable = if (item.isSeries) state.episodes.firstOrNull { it.resumeMs > 0 }
-                ?: state.episodes.firstOrNull { !it.userData.played } ?: state.episodes.firstOrNull() else item
-            val overview = remember(item.overview) { Html.fromHtml(item.overview.orEmpty(), Html.FROM_HTML_MODE_LEGACY).toString().trim() }
+            val episodes = remember(state.episodes, state.selectedSeason, state.episodesLoading) {
+                state.currentEpisodes()
+            }
+            val playable = remember(item, episodes) { playbackTarget(item, episodes) }
+            val actors = remember(item.people) { item.people.filter { it.type == "Actor" } }
+            val overview by produceState("", item.overview) {
+                value = ""
+                val html = item.overview.orEmpty()
+                if (html.isNotEmpty()) value = withContext(Dispatchers.Default) {
+                    Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString().trim()
+                }
+            }
             var expanded by remember(item.id) { mutableStateOf(false) }
             var overviewOverflows by remember(overview) { mutableStateOf(false) }
             var showMetadataRefresh by rememberSaveable(item.id) { mutableStateOf(false) }
             var showActions by rememberSaveable(item.id) { mutableStateOf(false) }
             var episodesAscending by rememberSaveable(item.id) { mutableStateOf(true) }
-            val displayedEpisodes = remember(state.episodes, episodesAscending) {
-                if (episodesAscending) state.episodes else state.episodes.asReversed()
+            val displayedEpisodes = remember(episodes, episodesAscending) {
+                if (episodesAscending) episodes else episodes.asReversed()
             }
             val actionsEnabled = !state.actionLoading && !state.metadataRefreshLoading
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Box(Modifier.fillMaxWidth().height(180.dp)) {
-                            Artwork(api.imageUrl(item, backdrop = true, width = 1280), api.session, Modifier.fillMaxSize(), item.displayName)
+                            Artwork(api.imageUrl(item, backdrop = true, width = 1280), api.session, Modifier.fillMaxSize(), contentDescription = null)
                             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(ArtworkScrim.copy(alpha = 0.15f), Color.Transparent, Ink))))
                             IconButton(onClick = onBack, Modifier.align(Alignment.TopStart).padding(12.dp).clip(CircleShape).background(ArtworkScrim.copy(alpha = 0.55f))) {
                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = Color.White)
@@ -130,7 +154,7 @@ fun DetailScreen(
                             }
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = PagePadding), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Artwork(api.imageUrl(item), api.session, Modifier.width(80.dp).height(120.dp).clip(RoundedCornerShape(10.dp)), item.displayName)
+                            Artwork(api.imageUrl(item), api.session, Modifier.width(80.dp).height(120.dp).clip(RoundedCornerShape(10.dp)), contentDescription = null)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (item.isEpisode && !item.seriesName.isNullOrBlank()) Text(item.seriesName, fontSize = 12.sp, color = Muted)
                                 Text(item.name, style = MaterialTheme.typography.headlineMedium)
@@ -202,14 +226,13 @@ fun DetailScreen(
                     if (!state.episodesLoading && state.episodeError == null && displayedEpisodes.isEmpty()) item { EmptyState("暂无剧集", "这部剧集还没有可播放的影片。") }
                     items(displayedEpisodes, key = { "episode:${it.id}" }) { episode -> EpisodeRow(episode, api) { onPlay(episode, true) } }
                 }
-                val actors = item.people.filter { it.type == "Actor" }
                 if (actors.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text("演员", Modifier.padding(horizontal = PagePadding), style = MaterialTheme.typography.titleMedium)
                         LazyRow(contentPadding = PaddingValues(horizontal = PagePadding), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             items(actors, key = { "${it.id}:${it.name}:${it.role}" }) { actor ->
                                 Column(Modifier.width(86.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Artwork(api.personImageUrl(actor), api.session, Modifier.size(64.dp).clip(CircleShape), actor.name)
+                                    Artwork(api.personImageUrl(actor), api.session, Modifier.size(64.dp).clip(CircleShape), contentDescription = null, crossfade = false)
                                     Text(actor.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (!actor.role.isNullOrBlank()) Text(actor.role, fontSize = 11.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -277,7 +300,7 @@ private fun MetadataRefreshDialog(title: String, onDismiss: () -> Unit, onSubmit
 private fun EpisodeRow(episode: LibraryItem, api: JellyfinApi, onClick: () -> Unit) {
     Row(Modifier.padding(horizontal = PagePadding).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Artwork(api.imageUrl(episode, backdrop = true, width = 320), api.session, Modifier.width(106.dp).height(62.dp).clip(RoundedCornerShape(8.dp)), episode.name)
+        Artwork(api.imageUrl(episode, backdrop = true, width = 320), api.session, Modifier.width(106.dp).height(62.dp).clip(RoundedCornerShape(8.dp)), contentDescription = null, crossfade = false)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("${episode.index ?: ""}. ${episode.name}", fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(when { episode.userData.played -> "已看完"; episode.resumeMs > 0 -> "已看到 ${formatTime(episode.resumeMs)}"; else -> "${episode.durationMs / 60_000} 分钟" }, fontSize = 11.sp, color = if (episode.resumeMs > 0) Accent else Muted)

@@ -83,14 +83,19 @@ class PlaybackHeadersInterceptor(
     private val source: HttpUrl,
     private val requiredHeaders: Map<String, String>,
 ) : Interceptor {
+    private val sensitiveHeaders = setOf(
+        "authorization", "proxy-authorization", "cookie", "x-api-key",
+        "x-emby-authorization", "x-emby-token", "x-mediabrowser-token",
+    )
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val builder = request.newBuilder()
-        listOf("Authorization", "X-Emby-Authorization", "X-Emby-Token", "Cookie").forEach(builder::removeHeader)
+        sensitiveHeaders.forEach(builder::removeHeader)
         val toServer = server != null && sameOrigin(server, request.url)
         val toSource = sameOrigin(source, request.url)
         requiredHeaders.forEach { (key, value) ->
-            val sensitive = key.lowercase() in setOf("authorization", "cookie", "x-emby-authorization", "x-emby-token")
+            val sensitive = key.lowercase() in sensitiveHeaders
             if ((!sensitive || toSource) && !(toServer && key.equals("Authorization", true))) builder.header(key, value)
         }
         if (toServer && !authorization.isNullOrBlank()) builder.header("Authorization", authorization)

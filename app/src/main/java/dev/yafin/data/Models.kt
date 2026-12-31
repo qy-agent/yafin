@@ -12,6 +12,9 @@ data class Session(
     val deviceId: String,
     val serverName: String = "Jellyfin",
 ) {
+    override fun toString() = "Session(serverUrl=$serverUrl, userId=$userId, userName=$userName, " +
+        "accessToken=***, deviceId=$deviceId, serverName=$serverName)"
+
     fun authorization(): String = "MediaBrowser Client=\"Yafin\", Device=\"Android\", " +
         "DeviceId=\"$deviceId\", Version=\"0.1.8\", Token=\"$accessToken\""
 }
@@ -20,7 +23,9 @@ data class Session(
 data class AuthenticationResult(
     @SerialName("User") val user: User = User(),
     @SerialName("AccessToken") val token: String = "",
-)
+) {
+    override fun toString() = "AuthenticationResult(user=$user, token=***)"
+}
 
 @Serializable
 data class User(

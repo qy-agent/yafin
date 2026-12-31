@@ -56,19 +56,21 @@ private class PlaybackRedirectInterceptor(private val source: HttpUrl, private v
         val request = chain.request()
         if (request.method != "GET" || request.url != source) return chain.proceed(request)
         val cached = redirect?.takeIf { nowMs() - it.time < PlaybackStreamSession.REUSE_MS }
-        try {
-            var response = chain.proceed(if (cached == null) request else request.newBuilder().url(cached.url).build())
-            if (cached != null && response.code in setOf(401, 403, 404, 410)) {
-                response.close()
-                invalidate()
-                // Expired CDN signatures are renewed through the original STRM route, with the same Range.
-                response = chain.proceed(request)
+        val cachedResponse = cached?.let {
+            try {
+                chain.proceed(request.newBuilder().url(it.url).build())
+            } catch (error: IOException) {
+                if (chain.call().isCanceled()) throw error
+                null
             }
-            redirect = if (response.isSuccessful && response.request.url != source) Redirect(response.request.url, nowMs()) else null
-            return response
-        } catch (error: IOException) {
-            invalidate()
-            throw error
         }
+        val response = if (cachedResponse == null || cachedResponse.code in setOf(401, 403, 404, 410)) {
+            cachedResponse?.close()
+            if (cached != null) invalidate()
+            // Retry only through the original STRM route, keeping its Range.
+            chain.proceed(request)
+        } else cachedResponse
+        redirect = if (response.isSuccessful && response.request.url != source) Redirect(response.request.url, nowMs()) else null
+        return response
     }
 }

@@ -4,9 +4,12 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.security.InvalidAlgorithmParameterException
 import java.security.KeyStore
 import java.util.UUID
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
+import javax.crypto.IllegalBlockSizeException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -21,32 +24,51 @@ class SessionStore(context: Context) {
         prefs.edit().putString("device_id", it).apply()
     }
 
+    @Synchronized
     fun load(): Session? {
         val payload = prefs.getString("session", null) ?: return null
+        val key = getExistingKey() ?: return discardSession()
         return try {
             val parts = payload.split(':')
+            require(parts.size == 2)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
             WireJson.decodeFromString<Session>(String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8))
-        } catch (error: Exception) {
-            clear()
-            null
+        } catch (_: BadPaddingException) {
+            discardSession()
+        } catch (_: IllegalBlockSizeException) {
+            discardSession()
+        } catch (_: InvalidAlgorithmParameterException) {
+            discardSession()
+        } catch (_: IllegalArgumentException) {
+            discardSession()
         }
     }
 
+    @Synchronized
     fun save(session: Session) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(WireJson.encodeToString(session).toByteArray(Charsets.UTF_8))
         val payload = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(encrypted, Base64.NO_WRAP)
         if (!prefs.edit().putString("session", payload).commit()) throw ApiException("无法保存登录信息，请检查设备存储空间")
     }
 
+    @Synchronized
     fun clear() { prefs.edit().remove("session").apply() }
 
-    private fun key(): SecretKey {
+    private fun discardSession(): Session? {
+        clear()
+        return null
+    }
+
+    private fun getExistingKey(): SecretKey? {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        getExistingKey()?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -94,12 +116,14 @@ class PreferencesStore(context: Context) {
         heroPosterMode = prefs.getString("hero_poster_mode", HeroPosterMode.LATEST.id) ?: HeroPosterMode.LATEST.id,
     ))
     val state = mutable.asStateFlow()
+
+    @Synchronized
     fun update(transform: (PlayerPreferences) -> PlayerPreferences) {
         val value = transform(mutable.value)
-        mutable.value = value
         prefs.edit().putBoolean("transcode", value.forceTranscode).putString("subtitles", value.subtitleLanguage)
             .putInt("bitrate", value.maxBitrate).putFloat("speed", value.speed).putBoolean("pip", value.autoPip)
             .putString("hdr_mode", value.hdrMode).putString("theme_mode", value.themeMode)
             .putString("theme_color", value.themeColor).putString("hero_poster_mode", value.heroPosterMode).apply()
+        mutable.value = value
     }
 }

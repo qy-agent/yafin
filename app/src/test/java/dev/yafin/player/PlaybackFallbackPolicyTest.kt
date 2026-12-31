@@ -14,10 +14,18 @@ class PlaybackFallbackPolicyTest {
         assertNull(PlaybackFallbackPolicy.next(PlaybackMode.SERVER, error))
     }
 
+    @Test fun `denied missing and rate limited requests do not fall back`() {
+        val error = PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+        for (status in listOf(401, 403, 404, 429)) {
+            assertNull(PlaybackFallbackPolicy.next(PlaybackMode.DIRECT, error, httpStatus = status))
+        }
+        assertEquals(PlaybackMode.SERVER, PlaybackFallbackPolicy.next(PlaybackMode.DIRECT, error, httpStatus = 503))
+    }
+
     @Test fun `audio decoder errors preserve video and do not loop`() {
         val error = PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
         assertEquals(PlaybackMode.AUDIO_TRANSCODE, PlaybackFallbackPolicy.next(PlaybackMode.DIRECT, error, C.TRACK_TYPE_AUDIO))
-        assertNull(PlaybackFallbackPolicy.next(PlaybackMode.AUDIO_TRANSCODE, error, C.TRACK_TYPE_AUDIO))
+        assertEquals(PlaybackMode.TRANSCODE, PlaybackFallbackPolicy.next(PlaybackMode.AUDIO_TRANSCODE, error, C.TRACK_TYPE_AUDIO))
         assertEquals(PlaybackMode.TRANSCODE, PlaybackFallbackPolicy.next(PlaybackMode.VIDEO_TRANSCODE, error, C.TRACK_TYPE_AUDIO))
     }
 
@@ -25,6 +33,7 @@ class PlaybackFallbackPolicyTest {
         val error = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
         assertEquals(PlaybackMode.VIDEO_TRANSCODE, PlaybackFallbackPolicy.next(PlaybackMode.SERVER, error, C.TRACK_TYPE_VIDEO))
         assertEquals(PlaybackMode.TRANSCODE, PlaybackFallbackPolicy.next(PlaybackMode.AUDIO_TRANSCODE, error, C.TRACK_TYPE_VIDEO))
+        assertEquals(PlaybackMode.TRANSCODE, PlaybackFallbackPolicy.next(PlaybackMode.VIDEO_TRANSCODE, error, C.TRACK_TYPE_VIDEO))
         assertNull(PlaybackFallbackPolicy.next(PlaybackMode.TRANSCODE, error, C.TRACK_TYPE_VIDEO))
     }
 
@@ -37,6 +46,7 @@ class PlaybackFallbackPolicyTest {
 
     @Test fun `audio output errors use audio transcoding even without decoder metadata`() {
         assertEquals(PlaybackMode.AUDIO_TRANSCODE, PlaybackFallbackPolicy.next(PlaybackMode.DIRECT, PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED))
+        assertEquals(PlaybackMode.TRANSCODE, PlaybackFallbackPolicy.next(PlaybackMode.AUDIO_TRANSCODE, PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED))
         assertEquals(PlaybackMode.TRANSCODE, PlaybackFallbackPolicy.next(PlaybackMode.VIDEO_TRANSCODE, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED))
     }
 }

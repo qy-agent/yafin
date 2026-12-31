@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,10 +69,10 @@ fun Brand(modifier: Modifier = Modifier, large: Boolean = false) {
 }
 
 @Composable
-fun Artwork(url: String?, session: Session?, modifier: Modifier = Modifier, description: String? = null) {
+fun Artwork(url: String?, session: Session?, modifier: Modifier = Modifier, contentDescription: String? = null, crossfade: Boolean = true) {
     val context = LocalContext.current
-    val request = remember(url, session?.userId, session?.accessToken) {
-        ImageRequest.Builder(context).data(url).crossfade(true)
+    val request = remember(url, session?.userId, session?.accessToken, crossfade) {
+        ImageRequest.Builder(context).data(url).crossfade(crossfade)
             .memoryCacheKey("${session?.userId}:$url")
             .diskCacheKey("${session?.userId}:$url")
             .apply { if (session != null) httpHeaders(NetworkHeaders.Builder().set("Authorization", session.authorization()).build()) }
@@ -79,15 +80,15 @@ fun Artwork(url: String?, session: Session?, modifier: Modifier = Modifier, desc
     }
     Box(modifier.background(Brush.linearGradient(ArtworkGradient)), contentAlignment = Alignment.Center) {
         Icon(Icons.Rounded.Movie, null, Modifier.size(44.dp), tint = ArtworkIconTint)
-        if (url != null) AsyncImage(request, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (url != null) AsyncImage(request, contentDescription, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 
 @Composable
 fun MediaCard(item: LibraryItem, api: JellyfinApi, modifier: Modifier = Modifier, landscape: Boolean = false, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "查看影片详情", onClick = onClick), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (landscape) 1.7f else 2f / 3f).clip(RoundedCornerShape(12.dp))) {
-            Artwork(api.imageUrl(item, backdrop = landscape), api.session, Modifier.fillMaxSize(), item.displayName)
+            Artwork(api.imageUrl(item, backdrop = landscape), api.session, Modifier.fillMaxSize(), contentDescription = null, crossfade = false)
             if (item.userData.played) Icon(Icons.Rounded.Check, "已看完", Modifier.align(Alignment.TopEnd).padding(7.dp)
                 .clip(RoundedCornerShape(50)).background(Accent).padding(3.dp).size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)
             if (!landscape && item.rating != null) Text(String.format(Locale.US, "%.1f", item.rating), Modifier.align(Alignment.TopStart)

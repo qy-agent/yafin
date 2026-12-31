@@ -79,7 +79,7 @@ import kotlinx.coroutines.delay
 
 data class PlayerUiState(
     val title: String = "视频播放", val loading: Boolean = true, val buffering: Boolean = false,
-    val playing: Boolean = false, val ended: Boolean = false,
+    val playing: Boolean = false, val playWhenReady: Boolean = false, val ended: Boolean = false,
     val position: Long = 0, val duration: Long = 0, val seekable: Boolean = false,
     val speed: Float = 1f, val method: String = "", val message: String = "正在准备播放",
     val error: String? = null, val canTranscode: Boolean = false,
@@ -160,11 +160,11 @@ fun PlayerScreen(
                             IconButton(onClick = { onSeek(state.position - 10_000); interaction++ }, enabled = state.seekable, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Replay10, "后退十秒", Modifier.size(30.dp)) }
                             IconButton(onClick = {
                                 if (state.ended) { onSeek(0); player.play() }
-                                else if (player.playWhenReady) player.pause() else player.play()
+                                else if (state.playWhenReady) player.pause() else player.play()
                                 interaction++
                             }, modifier = Modifier.size(68.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))) {
-                                Icon(if (player.playWhenReady && !state.ended) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    if (player.playWhenReady && !state.ended) "暂停" else "播放", Modifier.size(44.dp))
+                                Icon(if (state.playWhenReady && !state.ended) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    if (state.playWhenReady && !state.ended) "暂停" else "播放", Modifier.size(44.dp))
                             }
                             IconButton(onClick = { onSeek(state.position + 10_000); interaction++ }, enabled = state.seekable, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Forward10, "前进十秒", Modifier.size(30.dp)) }
                         }

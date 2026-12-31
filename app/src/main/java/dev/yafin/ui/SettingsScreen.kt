@@ -61,6 +61,12 @@ import dev.yafin.player.HdrMode
 @Composable
 fun SettingsScreen(session: Session, preferences: PlayerPreferences, update: ((PlayerPreferences) -> PlayerPreferences) -> Unit, onDisconnect: () -> Unit, onOpenStrm: () -> Unit) {
     val context = LocalContext.current
+    val versionName = remember(context) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
     val pipSupported = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
     val isDark = IsDarkTheme
     Column(Modifier.fillMaxSize()) {
@@ -133,7 +139,7 @@ fun SettingsScreen(session: Session, preferences: PlayerPreferences, update: ((P
                 }
             }
             item {
-                Text("Yafin · 0.1.8", Modifier.fillMaxWidth().padding(horizontal = PagePadding), fontSize = 12.sp, color = Muted)
+                Text(if (versionName.isBlank()) "Yafin" else "Yafin · $versionName", Modifier.fillMaxWidth().padding(horizontal = PagePadding), fontSize = 12.sp, color = Muted)
             }
         }
     }

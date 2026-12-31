@@ -78,6 +78,23 @@ class PlaybackStreamSessionTest {
         }
     }
 
+    @Test fun `failed cached connection retries the original request once with Range`() {
+        val source = origin.url("/play")
+        origin.enqueue(MockResponse().setResponseCode(302).addHeader("Location", cdn.url("/old")))
+        origin.enqueue(MockResponse().setResponseCode(206).setBody("fresh"))
+        cdn.enqueue(MockResponse().setBody("video"))
+        cdn.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        val client = baseClient.newBuilder().retryOnConnectionFailure(false).build()
+        val session = PlaybackStreamSession(client, source, emptyMap())
+        session.client.newCall(Request.Builder().url(source).build()).execute().close()
+        val request = Request.Builder().url(source).header("Range", "bytes=1024-").build()
+        session.client.newCall(request).execute().use { assertEquals(206, it.code) }
+        assertEquals(2, origin.requestCount)
+        assertEquals(2, cdn.requestCount)
+        origin.takeRequest()
+        assertEquals("bytes=1024-", origin.takeRequest().getHeader("Range"))
+    }
+
     @Test fun `types and redirects are rechecked after the short session TTL`() = runBlocking {
         var now = 0L
         val source = origin.url("/play")
