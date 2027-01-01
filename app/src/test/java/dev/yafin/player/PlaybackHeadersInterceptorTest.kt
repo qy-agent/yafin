@@ -46,4 +46,25 @@ class PlaybackHeadersInterceptorTest {
         assertNull(redirected.getHeader("Cookie"))
         assertNull(redirected.getHeader("X-Emby-Token"))
     }
+
+    @Test fun `mixed case STRM credentials are stripped from redirects and independent segments`() {
+        val headers = listOf("Authorization", "Proxy-Authorization", "Cookie", "X-API-Key",
+            "X-Emby-Authorization", "X-Emby-Token", "X-MediaBrowser-Token").associateWith { "secret" }
+        val source = origin.url("/manifest")
+        origin.enqueue(MockResponse().setResponseCode(302).addHeader("Location", cdn.url("/manifest")))
+        repeat(2) { cdn.enqueue(MockResponse().setBody("ok")) }
+        val client = OkHttpClient.Builder().addNetworkInterceptor(
+            PlaybackHeadersInterceptor(null, null, source, headers),
+        ).build()
+        client.newCall(Request.Builder().url(source).build()).execute().close()
+        val segment = Request.Builder().url(cdn.url("/segment"))
+        headers.keys.forEach { segment.header(it.uppercase(), "stale") }
+        client.newCall(segment.build()).execute().close()
+        val first = origin.takeRequest()
+        headers.forEach { (name, value) -> assertEquals(value, first.getHeader(name)) }
+        repeat(2) {
+            val request = cdn.takeRequest()
+            headers.keys.forEach { assertNull(request.getHeader(it)) }
+        }
+    }
 }

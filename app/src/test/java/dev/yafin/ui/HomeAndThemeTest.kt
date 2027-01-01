@@ -2,14 +2,39 @@ package dev.yafin.ui
 
 import dev.yafin.data.HeroPosterMode
 import dev.yafin.data.LibraryItem
+import dev.yafin.data.UserData
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeAndThemeTest {
     private fun item(id: String, type: String = "Movie") = LibraryItem(id = id, name = id, type = type)
+
+    @Test fun `season changes exclude stale episodes from rows and playback`() {
+        val series = item("series", "Series")
+        val previous = item("old", "Episode").copy(seasonId = "s1", userData = UserData(positionTicks = 100_000))
+        val current = item("new", "Episode").copy(seasonId = "s2")
+        val state = DetailState(item = series, selectedSeason = "s2", episodes = listOf(previous))
+        assertNull(playbackTarget(series, state.currentEpisodes()))
+        val mixed = state.copy(episodes = listOf(previous, current))
+        assertTrue(mixed.copy(episodesLoading = true).currentEpisodes().isEmpty())
+        assertEquals(listOf(current), mixed.currentEpisodes())
+        assertEquals(current, playbackTarget(series, mixed.currentEpisodes()))
+    }
+
+    @Test fun `playback prefers resume then unwatched then first episode`() {
+        val series = item("series", "Series")
+        val watched = item("watched", "Episode").copy(userData = UserData(played = true))
+        val next = item("next", "Episode")
+        val resume = item("resume", "Episode").copy(userData = UserData(positionTicks = 100_000))
+        assertEquals(resume, playbackTarget(series, listOf(watched, next, resume)))
+        assertEquals(next, playbackTarget(series, listOf(watched, next)))
+        assertEquals(watched, playbackTarget(series, listOf(watched)))
+        assertEquals(next, playbackTarget(next, emptyList()))
+    }
 
     @Test fun `selectHeroPosters returns up to 3 featured items when available`() {
         val featured = listOf(item("f1"), item("f2"), item("f3"), item("f4"))

@@ -22,7 +22,21 @@ class PlaybackStreamSession(
     private var detection: Detection? = null
     val client: OkHttpClient = baseClient.newBuilder()
         .readTimeout(30, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .addInterceptor(redirects)
+        .addInterceptor { chain ->
+            // OkHttp bounds same-scheme redirects on each side of a single HTTP to HTTPS upgrade.
+            val request = chain.request()
+            val response = chain.proceed(request)
+            val url = response.request.url
+            if (!response.isRedirect || url.isHttps || (request.method != "GET" && request.method != "HEAD")) {
+                return@addInterceptor response
+            }
+            val target = response.header("Location")?.let(url::resolve)
+            if (target?.isHttps != true) return@addInterceptor response
+            response.close()
+            chain.proceed(request.newBuilder().url(target).build())
+        }
         .addNetworkInterceptor(PlaybackHeadersInterceptor(server, authorization, source, sourceHeaders))
         .build()
 
@@ -56,19 +70,21 @@ private class PlaybackRedirectInterceptor(private val source: HttpUrl, private v
         val request = chain.request()
         if (request.method != "GET" || request.url != source) return chain.proceed(request)
         val cached = redirect?.takeIf { nowMs() - it.time < PlaybackStreamSession.REUSE_MS }
-        try {
-            var response = chain.proceed(if (cached == null) request else request.newBuilder().url(cached.url).build())
-            if (cached != null && response.code in setOf(401, 403, 404, 410)) {
-                response.close()
-                invalidate()
-                // Expired CDN signatures are renewed through the original STRM route, with the same Range.
-                response = chain.proceed(request)
+        val cachedResponse = cached?.let {
+            try {
+                chain.proceed(request.newBuilder().url(it.url).build())
+            } catch (error: IOException) {
+                if (chain.call().isCanceled()) throw error
+                null
             }
-            redirect = if (response.isSuccessful && response.request.url != source) Redirect(response.request.url, nowMs()) else null
-            return response
-        } catch (error: IOException) {
-            invalidate()
-            throw error
         }
+        val response = if (cachedResponse == null || cachedResponse.code in setOf(401, 403, 404, 410)) {
+            cachedResponse?.close()
+            if (cached != null) invalidate()
+            // Retry only through the original STRM route, keeping its Range.
+            chain.proceed(request)
+        } else cachedResponse
+        redirect = if (response.isSuccessful && response.request.url != source) Redirect(response.request.url, nowMs()) else null
+        return response
     }
 }

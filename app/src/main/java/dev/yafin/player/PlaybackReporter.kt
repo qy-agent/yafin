@@ -2,63 +2,88 @@ package dev.yafin.player
 
 import dev.yafin.data.JellyfinApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Playback start, progress and stop are sent in order, including after the activity closes. */
+/** Start and Stop outlive the activity. Only the latest pending progress matters. */
 class PlaybackReporter(
     private val api: JellyfinApi,
     private val itemId: String,
     private val plan: PlaybackPlan,
     private val onSync: (Boolean) -> Unit,
 ) {
-    private data class Event(val type: String, val position: Long, val paused: Boolean, val seekable: Boolean)
-    private val events = Channel<Event>(Channel.UNLIMITED)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var started = false
-    private var closed = false
+    private data class Snapshot(val position: Long, val paused: Boolean, val seekable: Boolean)
+    private val first = CompletableDeferred<Snapshot?>()
+    private val last = CompletableDeferred<Snapshot>()
+    private val updates = Channel<Snapshot>(Channel.CONFLATED)
 
     init {
-        scope.launch {
+        CoroutineScope(Dispatchers.IO).launch {
             try {
-                for (event in events) {
-                    try {
-                        if (event.type != "Cleanup") api.reportPlayback(event.type, itemId, plan.source.id, plan.playSessionId,
-                            plan.method.wireName, event.position, event.paused, event.seekable)
-                        withContext(Dispatchers.Main) { onSync(true) }
-                    } catch (error: Exception) {
-                        if (error is CancellationException) throw error
-                        withContext(Dispatchers.Main) { onSync(false) }
-                    }
-                    if (event.type == "Stopped" || event.type == "Cleanup") {
-                        if (plan.method == PlayMethod.TRANSCODE) {
-                            try { api.stopTranscoding(plan.playSessionId) } catch (error: Exception) { if (error is CancellationException) throw error }
+                val start = first.await()
+                var success = true
+                if (start != null) {
+                    notifySync(report("", start))
+                    val progress = launch {
+                        for (snapshot in updates) {
+                            notifySync(report("Progress", snapshot))
                         }
-                        break
                     }
+                    val stop = last.await()
+                    progress.cancelAndJoin()
+                    success = report("Stopped", stop)
                 }
-            } finally { events.close(); scope.cancel() }
+                if (plan.method == PlayMethod.TRANSCODE) {
+                    val cleaned = retry(2) { api.stopTranscoding(plan.playSessionId) }
+                    success = success && cleaned
+                }
+                if (start != null || plan.method == PlayMethod.TRANSCODE) notifySync(success)
+            } finally {
+                updates.cancel()
+            }
         }
     }
 
-    fun start(position: Long, paused: Boolean, seekable: Boolean) {
-        if (started || closed) return
-        started = true
-        events.trySend(Event("", position, paused, seekable))
+    private suspend fun report(type: String, snapshot: Snapshot): Boolean =
+        retry(if (type == "Progress") 1 else 2) {
+            api.reportPlayback(type, itemId, plan.source.id, plan.playSessionId,
+                plan.method.wireName, snapshot.position, snapshot.paused, snapshot.seekable)
+        }
+
+    private suspend fun retry(retries: Int, send: suspend () -> Unit): Boolean {
+        for (attempt in 0..retries) {
+            try {
+                send()
+                return true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (attempt < retries) delay(500)
+            }
+        }
+        return false
     }
 
-    fun progress(position: Long, paused: Boolean, seekable: Boolean) {
-        if (started && !closed) events.trySend(Event("Progress", position, paused, seekable))
+    private suspend fun notifySync(success: Boolean) = withContext(Dispatchers.Main) { onSync(success) }
+
+    @Synchronized fun start(position: Long, paused: Boolean, seekable: Boolean) {
+        if (!first.isCompleted) first.complete(Snapshot(position, paused, seekable))
     }
 
-    fun stop(position: Long, seekable: Boolean) {
-        if (closed) return
-        closed = true
-        events.trySend(Event(if (started) "Stopped" else "Cleanup", position, true, seekable))
+    @Synchronized fun progress(position: Long, paused: Boolean, seekable: Boolean) {
+        if (first.isCompleted && !last.isCompleted) updates.trySend(Snapshot(position, paused, seekable))
+    }
+
+    @Synchronized fun stop(position: Long, seekable: Boolean) {
+        if (last.isCompleted) return
+        last.complete(Snapshot(position, true, seekable))
+        updates.cancel()
+        first.complete(null)
     }
 }

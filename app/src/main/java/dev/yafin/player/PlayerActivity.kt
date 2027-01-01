@@ -19,6 +19,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
@@ -44,6 +45,7 @@ import dev.yafin.data.JellyfinApi
 import dev.yafin.data.LibraryItem
 import dev.yafin.data.MediaSource
 import dev.yafin.data.PlaybackMode
+import dev.yafin.data.Session
 import dev.yafin.ui.ThemeColor
 import dev.yafin.ui.ThemeMode
 import dev.yafin.ui.YafinTheme
@@ -61,13 +63,16 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
     private val graph get() = (application as YafinApplication).graph
-    private var api: JellyfinApi? = null
     private var itemId = ""
     private var strmContent: String? = null
     private var item: LibraryItem? = null
     private var plan: PlaybackPlan? = null
     private var mediaSession: MediaSession? = null
     private var reporter: PlaybackReporter? = null
+    private var playWhenReadyIntent = true
+    private var pausingForStop = false
+    private var positionKnown = false
+    private var loadGeneration = 0L
     private var preparation: Job? = null
     private var preparer: PlaybackPreparer? = null
     private var streamSession: PlaybackStreamSession? = null
@@ -94,13 +99,13 @@ class PlayerActivity : ComponentActivity() {
         itemId = intent.getStringExtra("item_id").orEmpty()
         strmContent = intent.getStringExtra("strm")
         savedInstanceState?.getString("cache_session_id")?.let { cacheSessionId = it }
+        playWhenReadyIntent = savedInstanceState?.getBoolean("play_when_ready", true) ?: true
         displayCapabilities = DisplayColorCapabilities.detect(this)
         state = state.copy(
             title = intent.getStringExtra("title") ?: "视频播放",
             hdrMode = HdrMode.fromId(graph.preferences.state.value.hdrMode),
             displaySummary = displayCapabilities.summaryLabel(),
         )
-        if (strmContent == null) graph.session.value?.let { api = graph.api(it) }
         setContent {
             val preferences by graph.preferences.state.collectAsStateWithLifecycle()
             YafinTheme(
@@ -113,17 +118,16 @@ class PlayerActivity : ComponentActivity() {
                     onRetry = {
                         streamSession?.invalidate()
                         attemptedModes.clear()
-                        load(mode = currentMode, position = state.position)
+                        load(mode = currentMode, position = currentPosition())
                     },
-                    onTranscode = { load(mode = PlaybackMode.TRANSCODE, position = state.position) },
+                    onTranscode = { load(mode = PlaybackMode.TRANSCODE, position = currentPosition()) },
                     onPip = ::enterPip,
                     onSpeed = { speed -> player?.setPlaybackSpeed(speed); graph.preferences.update { it.copy(speed = speed) }; state = state.copy(speed = speed) },
                     onHdrMode = { mode ->
                         if (HdrMode.fromId(graph.preferences.state.value.hdrMode) != mode) {
                             graph.preferences.update { it.copy(hdrMode = mode.id) }
                             state = state.copy(hdrMode = mode)
-                            val target = player?.currentPosition?.coerceAtLeast(0) ?: state.position
-                            load(mode = currentMode, position = target)
+                            load(mode = currentMode, position = currentPosition())
                         }
                     },
                     onPlayerView = { view ->
@@ -141,31 +145,41 @@ class PlayerActivity : ComponentActivity() {
                             else -> currentMode
                         }
                         attemptedModes.clear()
-                        load(mode = mode, position = state.position)
+                        load(mode = mode, position = currentPosition())
                     },
                 )
             }
         }
-        load(position = savedInstanceState?.getLong("position"))
+        load(position = savedInstanceState?.takeIf { it.containsKey("position") }?.getLong("position"))
+    }
+
+    private fun currentPosition(): Long? =
+        if (positionKnown) player?.currentPosition?.coerceAtLeast(0) ?: state.position else null
+
+    private suspend fun checkLoad(generation: Long) {
+        currentCoroutineContext().ensureActive()
+        if (generation != loadGeneration) throw CancellationException("播放请求已过期")
     }
 
     private fun load(mode: PlaybackMode = if (graph.preferences.state.value.forceTranscode) PlaybackMode.TRANSCODE else PlaybackMode.DIRECT, position: Long? = null) {
+        val generation = ++loadGeneration
         preparation?.cancel()
         disposePlayer()
         val preferences = graph.preferences.state.value
+        positionKnown = position != null
         currentMode = if (strmContent != null) PlaybackMode.DIRECT else mode
         attemptedModes.add(currentMode)
-        state = state.copy(loading = true, buffering = false, playing = false, error = null,
+        state = state.copy(loading = true, buffering = false, playing = false, playWhenReady = false, ended = false,
+            position = position ?: 0L, error = null,
             message = when (currentMode) {
                 PlaybackMode.DIRECT -> "正在解析播放地址"
                 PlaybackMode.SERVER -> "正在准备服务器播放"
                 else -> "正在准备服务器转码"
             }, speed = preferences.speed,
-            canTranscode = api != null && currentMode != PlaybackMode.TRANSCODE)
+            canTranscode = false)
         preparation = lifecycleScope.launch {
             try {
                 val local = strmContent
-                val activeApi = api
                 val target: Long
                 val resolved: PlaybackPlan
                 if (local != null) {
@@ -174,38 +188,53 @@ class PlayerActivity : ComponentActivity() {
                         MediaSource(id = "local", path = source.url.toString(), supportsDirectPlay = true), "", isStrm = true)
                     target = position ?: 0L
                 } else {
-                    if (activeApi == null) throw ApiException("请先连接 Jellyfin 再播放媒体库影片")
+                    val session = awaitPlaybackSession(graph.sessionReady, graph.session)
+                    checkLoad(generation)
+                    if (preparer?.session !== session) {
+                        preparer = null
+                        streamSession = null
+                        item = null
+                        plan = null
+                    }
+                    if (session == null) throw ApiException("请先连接 Jellyfin 再播放媒体库影片")
                     if (itemId.isBlank()) throw ApiException("没有收到影片信息，请返回媒体库重新打开")
                     val requestedSubtitle = subtitleIndex ?: if (preferences.subtitleLanguage == "off") -1 else null
-                    val loader = preparer ?: PlaybackPreparer(activeApi, itemId).also { preparer = it }
+                    val loader = preparer ?: PlaybackPreparer(graph.api(session), itemId).also { preparer = it }
+                    state = state.copy(canTranscode = mode != PlaybackMode.TRANSCODE)
                     val prepared = loader.prepare(mode, preferences.maxBitrate, audioIndex, requestedSubtitle, plan?.source?.id)
+                    checkLoad(generation)
                     val details = prepared.item
                     item = details
                     target = position ?: if (intent.getBooleanExtra("resume", true)) details.resumeMs else 0L
                     state = state.copy(title = if (details.isEpisode) "${details.seriesName ?: details.name} · ${details.episodeLabel}" else details.name, duration = details.durationMs)
                     resolved = prepared.plan
                 }
-                ensureActive()
+                checkLoad(generation)
                 plan = resolved
-                startPlayer(resolved, target)
+                positionKnown = true
+                state = state.copy(position = target)
+                startPlayer(resolved, target, generation)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                state = state.copy(loading = false, buffering = false, error = userMessage(error))
+                checkLoad(generation)
+                disposePlayer()
+                state = state.copy(loading = false, buffering = false, playing = false, playWhenReady = false, error = userMessage(error))
             }
         }
     }
 
-    private suspend fun startPlayer(resolved: PlaybackPlan, position: Long) {
-        val session = api?.session
+    private suspend fun startPlayer(resolved: PlaybackPlan, position: Long, generation: Long) {
+        val session = preparer?.session
         val network = streamSession?.takeIf { it.matches(resolved.url, resolved.headers) }
             ?: PlaybackStreamSession(graph.client, resolved.url, resolved.headers, session?.serverUrl?.toHttpUrl(), session?.authorization()).also { streamSession = it }
         val mimeType = network.mimeType(resolved.source.container)
+        checkLoad(generation)
         val http = OkHttpDataSource.Factory(network.client).setUserAgent(PlaybackStreamSession.USER_AGENT)
         val upstream = DefaultDataSource.Factory(this, http)
         val dataSources = if (mimeType == null && resolved.method == PlayMethod.DIRECT) {
             graph.playbackCache.dataSourceFactory(upstream, PlaybackCache.scope(session, resolved.url, resolved.headers, resolved.source.id, cacheSessionId))
         } else upstream
-        currentCoroutineContext().ensureActive()
+        checkLoad(generation)
         displayCapabilities = DisplayColorCapabilities.detect(this)
         state = state.copy(
             hdrMode = HdrMode.fromId(graph.preferences.state.value.hdrMode),
@@ -218,7 +247,7 @@ class PlayerActivity : ComponentActivity() {
             displayCapabilitiesProvider = { displayCapabilities },
             hdrModeProvider = { HdrMode.fromId(graph.preferences.state.value.hdrMode) },
             onColorStateChanged = { next ->
-                if (this@PlayerActivity.player === activeExo && !isDestroyed) applyWindowColorState(next)
+                if (activeExo != null && this@PlayerActivity.player === activeExo && !isDestroyed) applyWindowColorState(next)
             },
         ).setEnableDecoderFallback(true)
         val exo = ExoPlayer.Builder(this, renderers)
@@ -256,24 +285,32 @@ class PlayerActivity : ComponentActivity() {
                 .setLabel(stream.displayTitle ?: stream.title ?: stream.language ?: "字幕 ${stream.index}")
                 .setSelectionFlags((if (stream.isDefault) C.SELECTION_FLAG_DEFAULT else 0) or (if (stream.isForced) C.SELECTION_FLAG_FORCED else 0)).build()
         })
-        if (api != null) {
-            val reportingApi = JellyfinApi(requireNotNull(api).session, graph.client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build())
-            reporter = PlaybackReporter(reportingApi, itemId, resolved) { success ->
-                if (!isDestroyed && plan?.playSessionId == resolved.playSessionId) state = state.copy(syncWarning = !success)
-            }
-        }
         var selectedTextApplied = false
         exo.addListener(object : Player.Listener {
+            private var ended = false
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (this@PlayerActivity.player !== exo) return
+                val nowEnded = playbackState == Player.STATE_ENDED
+                if (ended == nowEnded) return
+                ended = nowEnded
+                if (ended) stopReporting(exo) else startReporting(exo, resolved, session)
+            }
             override fun onEvents(player: Player, events: Player.Events) {
                 if (this@PlayerActivity.player !== exo) return
                 updateState(exo)
+                setKeepScreenOn(exo.playWhenReady && exo.playbackState in setOf(Player.STATE_READY, Player.STATE_BUFFERING))
                 if (exo.playbackState == Player.STATE_READY) reporter?.start(exo.currentPosition, !exo.playWhenReady, exo.isCurrentMediaItemSeekable)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (this@PlayerActivity.player !== exo) return
-                setKeepScreenOn(exo.playWhenReady && exo.playbackState in setOf(Player.STATE_READY, Player.STATE_BUFFERING))
                 updatePipParams()
-                reporter?.progress(exo.currentPosition, !exo.isPlaying, exo.isCurrentMediaItemSeekable)
+            }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (this@PlayerActivity.player !== exo) return
+                if (!pausingForStop) playWhenReadyIntent = playWhenReady
+                state = state.copy(playWhenReady = exo.playWhenReady)
+                reporter?.progress(exo.currentPosition, !exo.playWhenReady, exo.isCurrentMediaItemSeekable)
             }
             override fun onTracksChanged(tracks: Tracks) {
                 if (this@PlayerActivity.player !== exo) return
@@ -290,39 +327,49 @@ class PlayerActivity : ComponentActivity() {
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 if (this@PlayerActivity.player !== exo) return
-                reporter?.progress(exo.currentPosition, !exo.isPlaying, exo.isCurrentMediaItemSeekable)
+                reporter?.progress(exo.currentPosition, !exo.playWhenReady, exo.isCurrentMediaItemSeekable)
             }
             override fun onPlayerError(error: PlaybackException) {
                 if (this@PlayerActivity.player !== exo) return
+                val target = currentPosition()
                 val fallback = PlaybackFallbackPolicy.next(resolved.mode, error)
-                if (api != null && fallback != null && fallback !in attemptedModes) {
-                    val target = exo.currentPosition.coerceAtLeast(state.position)
+                if (session != null && fallback != null && fallback !in attemptedModes) {
                     lifecycleScope.launch { if (this@PlayerActivity.player === exo) load(mode = fallback, position = target) }
                 } else {
-                    setKeepScreenOn(false)
-                    state = state.copy(loading = false, buffering = false, playing = false, error = playbackError(error))
+                    disposePlayer()
+                    state = state.copy(loading = false, buffering = false, playing = false, playWhenReady = false,
+                        position = target ?: state.position, error = playbackError(error))
                 }
             }
         })
         state = state.copy(loading = false, buffering = true, position = position, method = (if (resolved.isStrm) "STRM · " else "") + resolved.method.label,
-            canTranscode = api != null && resolved.mode != PlaybackMode.TRANSCODE, pipSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE), error = null)
+            canTranscode = session != null && resolved.mode != PlaybackMode.TRANSCODE, pipSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE), error = null)
+        startReporting(exo, resolved, session)
         exo.setMediaItem(media.build(), position.coerceAtLeast(0))
+        exo.playWhenReady = playWhenReadyIntent && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         exo.prepare()
-        exo.playWhenReady = true
-        setKeepScreenOn(true)
+    }
+
+    private fun startReporting(exo: ExoPlayer, resolved: PlaybackPlan, session: Session?) {
+        if (session != null) {
+            val reportingApi = JellyfinApi(session, graph.client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build())
+            reporter = PlaybackReporter(reportingApi, itemId, resolved) { success ->
+                if (!isDestroyed && player === exo) state = state.copy(syncWarning = !success)
+            }
+        }
         ticker = lifecycleScope.launch {
             var ticks = 0
             while (true) {
                 delay(500)
                 if (player !== exo) break
                 updateState(exo)
-                if (++ticks % 20 == 0) reporter?.progress(exo.currentPosition, !exo.isPlaying, exo.isCurrentMediaItemSeekable)
+                if (++ticks % 20 == 0) reporter?.progress(exo.currentPosition, !exo.playWhenReady, exo.isCurrentMediaItemSeekable)
             }
         }
     }
 
     private fun updateState(exo: ExoPlayer) {
-        state = state.copy(playing = exo.isPlaying, buffering = exo.playbackState == Player.STATE_BUFFERING,
+        state = state.copy(playing = exo.isPlaying, playWhenReady = exo.playWhenReady, buffering = exo.playbackState == Player.STATE_BUFFERING,
             position = exo.currentPosition.coerceAtLeast(0), duration = exo.duration.takeIf { it > 0 } ?: item?.durationMs ?: 0,
             seekable = exo.isCurrentMediaItemSeekable, ended = exo.playbackState == Player.STATE_ENDED)
     }
@@ -413,23 +460,38 @@ class PlayerActivity : ComponentActivity() {
         state = state.copy(inPip = isInPictureInPictureMode)
     }
 
+    override fun onStart() {
+        super.onStart()
+        pausingForStop = false
+        if (playWhenReadyIntent && !isInPictureInPictureMode) player?.play()
+    }
+
     override fun onStop() {
         super.onStop()
-        if (!isInPictureInPictureMode) player?.pause()
+        if (!isInPictureInPictureMode) {
+            pausingForStop = true
+            player?.pause()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putLong("position", player?.currentPosition ?: state.position)
+        currentPosition()?.let { outState.putLong("position", it) }
+        outState.putBoolean("play_when_ready", playWhenReadyIntent)
         outState.putString("cache_session_id", cacheSessionId)
         super.onSaveInstanceState(outState)
     }
 
-    private fun disposePlayer() {
+    private fun stopReporting(old: ExoPlayer?) {
         ticker?.cancel()
-        val old = player
-        player = null
+        ticker = null
         reporter?.stop(old?.currentPosition ?: state.position, old?.isCurrentMediaItemSeekable ?: false)
         reporter = null
+    }
+
+    private fun disposePlayer() {
+        val old = player
+        player = null
+        stopReporting(old)
         mediaSession?.release(); mediaSession = null
         old?.release()
         setKeepScreenOn(false)

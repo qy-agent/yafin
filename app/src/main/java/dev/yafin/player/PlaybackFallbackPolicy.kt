@@ -4,6 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import androidx.media3.exoplayer.ExoPlaybackException
 import dev.yafin.data.PlaybackMode
 
@@ -11,10 +12,13 @@ import dev.yafin.data.PlaybackMode
 object PlaybackFallbackPolicy {
     fun next(mode: PlaybackMode, error: PlaybackException): PlaybackMode? {
         val trackType = (error as? ExoPlaybackException)?.rendererFormat?.sampleMimeType?.let(MimeTypes::getTrackType)
-        return next(mode, error.errorCode, trackType)
+        val httpStatus = generateSequence(error.cause) { it.cause }
+            .filterIsInstance<InvalidResponseCodeException>().firstOrNull()?.responseCode
+        return next(mode, error.errorCode, trackType, httpStatus)
     }
 
-    internal fun next(mode: PlaybackMode, errorCode: Int, rendererType: Int? = null): PlaybackMode? {
+    internal fun next(mode: PlaybackMode, errorCode: Int, rendererType: Int? = null, httpStatus: Int? = null): PlaybackMode? {
+        if (httpStatus in setOf(401, 403, 404, 429)) return null
         val candidate = when (errorCode) {
             PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
@@ -36,6 +40,10 @@ object PlaybackFallbackPolicy {
             }
             else -> null
         }
-        return candidate?.takeIf { it != mode }
+        if (candidate != mode) return candidate
+        return when (mode) {
+            PlaybackMode.AUDIO_TRANSCODE, PlaybackMode.VIDEO_TRANSCODE -> PlaybackMode.TRANSCODE
+            else -> null
+        }
     }
 }
