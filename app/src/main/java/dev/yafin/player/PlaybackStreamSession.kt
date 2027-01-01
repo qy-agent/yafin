@@ -22,7 +22,21 @@ class PlaybackStreamSession(
     private var detection: Detection? = null
     val client: OkHttpClient = baseClient.newBuilder()
         .readTimeout(30, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .addInterceptor(redirects)
+        .addInterceptor { chain ->
+            // OkHttp bounds same-scheme redirects on each side of a single HTTP to HTTPS upgrade.
+            val request = chain.request()
+            val response = chain.proceed(request)
+            val url = response.request.url
+            if (!response.isRedirect || url.isHttps || (request.method != "GET" && request.method != "HEAD")) {
+                return@addInterceptor response
+            }
+            val target = response.header("Location")?.let(url::resolve)
+            if (target?.isHttps != true) return@addInterceptor response
+            response.close()
+            chain.proceed(request.newBuilder().url(target).build())
+        }
         .addNetworkInterceptor(PlaybackHeadersInterceptor(server, authorization, source, sourceHeaders))
         .build()
 

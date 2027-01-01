@@ -9,7 +9,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -23,7 +28,10 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -32,6 +40,29 @@ class PlaybackPreparerTest {
     @Before fun setup() { server.start() }
     @After fun cleanup() { server.shutdown() }
     private fun session() = Session(server.url("/jellyfin/").toString(), "user", "Alice", "token", "device")
+
+    @Test fun `only the active load receives the restored session`() = runTest {
+        val ready = MutableStateFlow(false)
+        val current = MutableStateFlow<Session?>(null)
+        val received = mutableListOf<Session?>()
+        fun load() = launch(start = CoroutineStart.UNDISPATCHED) { received += awaitPlaybackSession(ready, current) }
+        load().cancelAndJoin()
+        val active = load()
+        assertTrue(received.isEmpty())
+        current.value = session()
+        ready.value = true
+        active.join()
+        assertEquals(listOf(current.value), received)
+    }
+
+    @Test fun `a ready load completes immediately and retries read the current session`() = runTest {
+        val ready = MutableStateFlow(true)
+        val current = MutableStateFlow<Session?>(null)
+        val initial = launch(start = CoroutineStart.UNDISPATCHED) { assertNull(awaitPlaybackSession(ready, current)) }
+        assertTrue(initial.isCompleted)
+        current.value = session()
+        assertSame(current.value, awaitPlaybackSession(ready, current))
+    }
 
     @Test fun `initial requests run concurrently and retries refresh only playback negotiation`() = runBlocking {
         val initialRequests = CountDownLatch(2)
